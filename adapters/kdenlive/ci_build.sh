@@ -250,7 +250,21 @@ echo "=== Configure Kdenlive ==="
     -DANDROID_SDK_ROOT="$ANDROID_HOME" \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX="$KDENLIVE_INSTALL" \
-    -DCMAKE_PREFIX_PATH="$CRAFT_ROOT;$KDDW_PREFIX;$MLT_PREFIX;$FFMPEG_PREFIX" \
+    -DCMAKE_PREFIX_PATH="$FFMPEG_PREFIX;$MLT_PREFIX;$KDDW_PREFIX;$CRAFT_ROOT" \
+    -DCMAKE_INCLUDE_PATH="$FFMPEG_PREFIX/include" \
+    -DCMAKE_LIBRARY_PATH="$FFMPEG_PREFIX/lib" \
+    -DAVCODEC_INCLUDE_DIRS="$FFMPEG_PREFIX/include" \
+    -DAVCODEC_LIBRARIES="$FFMPEG_PREFIX/lib/libavcodec.so" \
+    -DAVFILTER_INCLUDE_DIRS="$FFMPEG_PREFIX/include" \
+    -DAVFILTER_LIBRARIES="$FFMPEG_PREFIX/lib/libavfilter.so" \
+    -DAVFORMAT_INCLUDE_DIRS="$FFMPEG_PREFIX/include" \
+    -DAVFORMAT_LIBRARIES="$FFMPEG_PREFIX/lib/libavformat.so" \
+    -DAVUTIL_INCLUDE_DIRS="$FFMPEG_PREFIX/include" \
+    -DAVUTIL_LIBRARIES="$FFMPEG_PREFIX/lib/libavutil.so" \
+    -DSWRESAMPLE_INCLUDE_DIRS="$FFMPEG_PREFIX/include" \
+    -DSWRESAMPLE_LIBRARIES="$FFMPEG_PREFIX/lib/libswresample.so" \
+    -DSWSCALE_INCLUDE_DIRS="$FFMPEG_PREFIX/include" \
+    -DSWSCALE_LIBRARIES="$FFMPEG_PREFIX/lib/libswscale.so" \
     -DQT_HOST_PATH="$QT_HOST_PATH" \
     -DKF6_HOST_TOOLING=/opt/nativetooling6 \
     -DUSE_DBUS=OFF \
@@ -288,4 +302,6 @@ SIGNED="$OUT_DIR/kdenlive-arm64-v8a.apk"
 
 "$BUILD_TOOLS/apksigner" verify --verbose --min-sdk-version 24 "$SIGNED"
 "$BUILD_TOOLS/aapt2" dump badging "$SIGNED" | head -n 30
+echo "=== APK bundled native/MLT verification ==="
+unzip -l "$SIGNED" | grep -E "libkdenlive|lib_mltplugin_|libmelt\.so|libavcodec\.so|libkddockwidgets|assets/mlt-7/profiles/hdv_1080_25p" | head -n 60 || true
 echo "SUCCESS: $SIGNED ($(du -h "$SIGNED" | cut -f1))"

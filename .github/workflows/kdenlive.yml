@@ -35,11 +35,13 @@ jobs:
           df -h
 
       - name: Restore FFmpeg MediaCodec + MLT + Craft deps cache
-        uses: actions/cache@v4
+        id: cache-deps
+        uses: actions/cache/restore@v4
         with:
           path: .kdenlive-cache
-          key: kdenlive-android-deps-v1-qt611-${{ hashFiles('adapters/kdenlive/build_ffmpeg_mediacodec.sh', 'adapters/kdenlive/build_mlt.sh', 'adapters/kdenlive/patch_mlt.py', 'adapters/kdenlive/craft.ini') }}
+          key: kdenlive-android-deps-v2-qt611-${{ hashFiles('adapters/kdenlive/build_ffmpeg_mediacodec.sh', 'adapters/kdenlive/build_kddockwidgets.sh', 'adapters/kdenlive/build_mlt.sh', 'adapters/kdenlive/patch_mlt.py', 'adapters/kdenlive/craft.ini') }}
           restore-keys: |
+            kdenlive-android-deps-v2-qt611-
             kdenlive-android-deps-v1-qt611-
 
       - name: Pull KDE android-qt611-ci image
@@ -68,6 +70,13 @@ jobs:
             invent-registry.kde.org/sysadmin/ci-images/android-qt611-ci:latest \
             bash /ws/adapters/kdenlive/ci_build.sh 2>&1 | tee logs/kdenlive-build.log
           test -s output/kdenlive-arm64-v8a.apk
+
+      - name: Save built deps cache (even if APK step needs another pass)
+        if: always() && steps.cache-deps.outputs.cache-matched-key != steps.cache-deps.outputs.cache-primary-key
+        uses: actions/cache/save@v4
+        with:
+          path: .kdenlive-cache
+          key: ${{ steps.cache-deps.outputs.cache-primary-key }}
 
       - name: Upload Kdenlive APK artifact
         if: success()

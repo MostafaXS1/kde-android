@@ -47,7 +47,21 @@ cmake -G Ninja -S "$SRC_DIR" -B "$BUILD_DIR" \
     -DANDROID_STL=c++_shared \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX="$PREFIX" \
-    -DCMAKE_PREFIX_PATH="$CRAFT_ROOT;$FFMPEG_PREFIX;$PREFIX" \
+    -DCMAKE_PREFIX_PATH="$FFMPEG_PREFIX;$CRAFT_ROOT;$PREFIX" \
+    -DCMAKE_INCLUDE_PATH="$FFMPEG_PREFIX/include" \
+    -DCMAKE_LIBRARY_PATH="$FFMPEG_PREFIX/lib" \
+    -DAVCODEC_INCLUDE_DIRS="$FFMPEG_PREFIX/include" \
+    -DAVCODEC_LIBRARIES="$FFMPEG_PREFIX/lib/libavcodec.so" \
+    -DAVFILTER_INCLUDE_DIRS="$FFMPEG_PREFIX/include" \
+    -DAVFILTER_LIBRARIES="$FFMPEG_PREFIX/lib/libavfilter.so" \
+    -DAVFORMAT_INCLUDE_DIRS="$FFMPEG_PREFIX/include" \
+    -DAVFORMAT_LIBRARIES="$FFMPEG_PREFIX/lib/libavformat.so" \
+    -DAVUTIL_INCLUDE_DIRS="$FFMPEG_PREFIX/include" \
+    -DAVUTIL_LIBRARIES="$FFMPEG_PREFIX/lib/libavutil.so" \
+    -DSWRESAMPLE_INCLUDE_DIRS="$FFMPEG_PREFIX/include" \
+    -DSWRESAMPLE_LIBRARIES="$FFMPEG_PREFIX/lib/libswresample.so" \
+    -DSWSCALE_INCLUDE_DIRS="$FFMPEG_PREFIX/include" \
+    -DSWSCALE_LIBRARIES="$FFMPEG_PREFIX/lib/libswscale.so" \
     -DQT_HOST_PATH="${QT_HOST_PATH:-/opt/nativetooling}" \
     -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=BOTH \
     -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=BOTH \
@@ -58,6 +72,7 @@ cmake -G Ninja -S "$SRC_DIR" -B "$BUILD_DIR" \
     -DRELOCATABLE=ON \
     -DWINDOWS_DEPLOY=OFF \
     -DBUILD_TESTING=OFF \
+    -DUSE_AVDEVICE=OFF \
     -DMOD_AVFORMAT=ON \
     -DMOD_CORE=ON \
     -DMOD_XML=ON \
@@ -66,6 +81,9 @@ cmake -G Ninja -S "$SRC_DIR" -B "$BUILD_DIR" \
     -DMOD_PLUS=ON \
     -DMOD_PLUSGPL=ON \
     -DMOD_NORMALIZE=ON \
+    -DMOD_VORBIS=OFF \
+    -DMOD_PLACEBO=OFF \
+    -DMOD_NDI=OFF \
     -DMOD_FREI0R=OFF \
     -DMOD_GDK=OFF \
     -DMOD_GLAXNIMATE_QT6=OFF \
@@ -87,6 +105,18 @@ cmake -G Ninja -S "$SRC_DIR" -B "$BUILD_DIR" \
     -DUSE_LV2=OFF \
     -DUSE_VST2=OFF \
     -DMOD_MELT=ON
+
+# Verify MLT linked against our MediaCodec FFmpeg, not the container's default FFmpeg.
+echo "=== MLT resolved FFmpeg libraries ==="
+grep -E "^(FFMPEG_|FFmpeg_|AVCODEC|AVFORMAT|AVUTIL|AVFILTER|SWSCALE|SWRESAMPLE)" "$BUILD_DIR/CMakeCache.txt" | head -n 30 || true
+if grep -q "/home/user/android-arm64-clang/lib/libav" "$BUILD_DIR/CMakeCache.txt"; then
+    echo "ERROR: MLT resolved container non-MediaCodec FFmpeg instead of $FFMPEG_PREFIX!" >&2
+    exit 1
+fi
+if ! grep -q "$FFMPEG_PREFIX" "$BUILD_DIR/CMakeCache.txt"; then
+    echo "ERROR: MLT CMakeCache did not reference $FFMPEG_PREFIX!" >&2
+    exit 1
+fi
 
 cmake --build "$BUILD_DIR" --parallel "$JOBS"
 cmake --install "$BUILD_DIR"
