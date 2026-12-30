@@ -280,7 +280,11 @@ cmake --install "$KDENLIVE_BUILD"
 
 echo "=== Package APK via Qt androiddeployqt / Gradle ==="
 cmake --build "$KDENLIVE_BUILD" --target kdenlive_make_apk || \
-    cmake --build "$KDENLIVE_BUILD" --target apk
+    cmake --build "$KDENLIVE_BUILD" --target apk || {
+        echo "=== Available APK/deploy targets ===" >&2
+        cmake --build "$KDENLIVE_BUILD" --target help | grep -iE "apk|deploy|aab|android" >&2 || true
+        exit 1
+    }
 
 APK_FOUND="$(find "$KDENLIVE_BUILD" -name '*release*.apk' -o -name '*-unsigned.apk' -o -name '*.apk' | head -n 1 || true)"
 [[ -n "$APK_FOUND" && -f "$APK_FOUND" ]] || { echo "ERROR: No APK produced by Qt/Gradle build" >&2; exit 1; }

@@ -303,7 +303,15 @@ def patch_mlt_connection(path: Path) -> None:
         return;
     }"""
         if end_guard in text:
-            text = text.replace(end_guard, end_guard + "\n#endif", 1)
+            text = text.replace(
+                end_guard,
+                end_guard
+                + """
+#else
+    return;
+#endif""",
+                1,
+            )
 
     path.write_text(text, encoding="utf-8")
     print("kdenlive src/mltconnection.cpp: Android libmelt.so & modal guard patched")

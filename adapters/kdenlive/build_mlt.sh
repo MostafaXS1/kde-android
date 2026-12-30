@@ -106,17 +106,19 @@ cmake -G Ninja -S "$SRC_DIR" -B "$BUILD_DIR" \
     -DUSE_VST2=OFF \
     -DMOD_MELT=ON
 
-# Verify MLT linked against our MediaCodec FFmpeg, not the container's default FFmpeg.
+# Verify MLT linked all 6 active components against our MediaCodec FFmpeg
+# (FindFFmpeg probes unused optional libavdevice/libpostproc into FFMPEG_LIBRARIES
+# even when USE_AVDEVICE=OFF, so check the per-component FILEPATH entries).
 echo "=== MLT resolved FFmpeg libraries ==="
-grep -E "^(FFMPEG_|FFmpeg_|AVCODEC|AVFORMAT|AVUTIL|AVFILTER|SWSCALE|SWRESAMPLE)" "$BUILD_DIR/CMakeCache.txt" | head -n 30 || true
-if grep -q "/home/user/android-arm64-clang/lib/libav" "$BUILD_DIR/CMakeCache.txt"; then
-    echo "ERROR: MLT resolved container non-MediaCodec FFmpeg instead of $FFMPEG_PREFIX!" >&2
-    exit 1
-fi
-if ! grep -q "$FFMPEG_PREFIX" "$BUILD_DIR/CMakeCache.txt"; then
-    echo "ERROR: MLT CMakeCache did not reference $FFMPEG_PREFIX!" >&2
-    exit 1
-fi
+CORE_FFMPEG_RE='^(AVCODEC|AVFILTER|AVFORMAT|AVUTIL|SWRESAMPLE|SWSCALE)_(INCLUDE_DIRS|LIBRARIES):'
+grep -E "$CORE_FFMPEG_RE" "$BUILD_DIR/CMakeCache.txt" | sort || true
+for comp in AVCODEC AVFILTER AVFORMAT AVUTIL SWRESAMPLE SWSCALE; do
+    val="$(grep -E "^${comp}_LIBRARIES:FILEPATH=" "$BUILD_DIR/CMakeCache.txt" | cut -d= -f2- || true)"
+    if [[ "$val" != "$FFMPEG_PREFIX/"* ]]; then
+        echo "ERROR: ${comp}_LIBRARIES resolved to '$val' instead of under $FFMPEG_PREFIX!" >&2
+        exit 1
+    fi
+done
 
 cmake --build "$BUILD_DIR" --parallel "$JOBS"
 cmake --install "$BUILD_DIR"
