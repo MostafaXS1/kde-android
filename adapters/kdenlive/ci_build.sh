@@ -310,6 +310,7 @@ echo "=== Configure Kdenlive ==="
     -DSWRESAMPLE_LIBRARIES="$FFMPEG_PREFIX/lib/libswresample.so" \
     -DSWSCALE_INCLUDE_DIRS="$FFMPEG_PREFIX/include" \
     -DSWSCALE_LIBRARIES="$FFMPEG_PREFIX/lib/libswscale.so" \
+    -DKF_IGNORE_PLATFORM_CHECK=ON \
     -DQT_HOST_PATH="$QT_HOST_PATH" \
     -DKF6_HOST_TOOLING=/opt/nativetooling6 \
     -DUSE_DBUS=OFF \

@@ -78,13 +78,33 @@ for pkg in "${PKGS[@]}"; do
     EXTRA_FLAGS=()
     case "$pkg" in
         kfilemetadata)
-            EXTRA_FLAGS+=(-DDISABLE_FFMPEG=ON -DFORCE_DISABLE_POPPLER=ON -DFORCE_DISABLE_TAGLIB=ON -DFORCE_DISABLE_EXIV2=ON -DFORCE_DISABLE_EPUB=ON -DFORCE_DISABLE_MOBI=ON -DFORCE_DISABLE_QPDF=ON)
+            EXTRA_FLAGS+=(
+                -DCMAKE_DISABLE_FIND_PACKAGE_FFmpeg=ON
+                -DCMAKE_DISABLE_FIND_PACKAGE_Poppler=ON
+                -DCMAKE_DISABLE_FIND_PACKAGE_Taglib=ON
+                -DCMAKE_DISABLE_FIND_PACKAGE_LibExiv2=ON
+                -DCMAKE_DISABLE_FIND_PACKAGE_EPub=ON
+                -DCMAKE_DISABLE_FIND_PACKAGE_QMobipocket=ON
+                -DCMAKE_DISABLE_FIND_PACKAGE_LibZip=ON
+                -DCMAKE_DISABLE_FIND_PACKAGE_LibAppImage=ON
+            )
             ;;
-        purpose)
-            EXTRA_FLAGS+=(-DKDE_INSTALL_QMLDIR=qml)
+        kpackage)
+            EXTRA_FLAGS+=(-DCMAKE_DISABLE_FIND_PACKAGE_KF6DocTools=ON)
             ;;
-        kirigami|kitemmodels|prison|kcmutils|knewstuff)
-            EXTRA_FLAGS+=(-DKDE_INSTALL_QMLDIR=qml)
+        knotifyconfig)
+            EXTRA_FLAGS+=(-DCMAKE_DISABLE_FIND_PACKAGE_Canberra=ON)
+            ;;
+        prison)
+            EXTRA_FLAGS+=(
+                -DKDE_INSTALL_QMLDIR=qml
+                -DCMAKE_DISABLE_FIND_PACKAGE_ZXing=ON
+                -DCMAKE_DISABLE_FIND_PACKAGE_QREncode=ON
+                -DCMAKE_DISABLE_FIND_PACKAGE_Libdmtx=ON
+            )
+            ;;
+        kirigami|kitemmodels|kcmutils|knewstuff|purpose)
+            EXTRA_FLAGS+=(-DKDE_INSTALL_QMLDIR=qml -DCMAKE_DISABLE_FIND_PACKAGE_KF6DocTools=ON)
             ;;
     esac
 
@@ -100,6 +120,7 @@ for pkg in "${PKGS[@]}"; do
         -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=BOTH \
         -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=BOTH \
         -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=BOTH \
+        -DKF_IGNORE_PLATFORM_CHECK=ON \
         -DECM_DIR="$ECM_DIR" \
         -DQT_HOST_PATH="$QT_HOST_PATH" \
         -DKF6_HOST_TOOLING="$KF6_HOST_TOOLING" \
