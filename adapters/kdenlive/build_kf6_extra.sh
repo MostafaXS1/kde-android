@@ -26,6 +26,11 @@ if [[ -n "$KCFG_TARGETS" ]]; then
     echo "Found KF6ConfigCompilerTargets.cmake: $KCFG_TARGETS"
     KCFG_ARGS+=(-D"KCONFIGCOMPILER_PATH=$KCFG_TARGETS")
 fi
+KPKG_TARGETS="$(find "$KF6_HOST_TOOLING" "$QT_HOST_PATH" "$PREFIX" "$CRAFT_ROOT" -maxdepth 6 -name 'KF6PackageToolsTargets.cmake' 2>/dev/null | head -n 1 || true)"
+if [[ -n "$KPKG_TARGETS" ]]; then
+    echo "Found KF6PackageToolsTargets.cmake: $KPKG_TARGETS"
+    KCFG_ARGS+=(-D"KPACKAGE_TARGETSFILE=$KPKG_TARGETS")
+fi
 
 # Ordered dependency graph matching container KF6 6.33.0
 PKGS=(
@@ -61,6 +66,8 @@ QT_CMAKE="$CRAFT_ROOT/bin/qt-cmake"
 
 export PKG_CONFIG_LIBDIR="$CRAFT_ROOT/lib/pkgconfig:$PREFIX/lib/pkgconfig"
 export PKG_CONFIG_PATH="$PKG_CONFIG_LIBDIR"
+export QML_IMPORT_PATH="$PREFIX/qml:$CRAFT_ROOT/qml"
+export QML2_IMPORT_PATH="$QML_IMPORT_PATH"
 
 for pkg in "${PKGS[@]}"; do
     STAMP="$PREFIX/.stamps/${pkg}-${KF_TAG}"
@@ -124,6 +131,7 @@ for pkg in "${PKGS[@]}"; do
         -DECM_DIR="$ECM_DIR" \
         -DQT_HOST_PATH="$QT_HOST_PATH" \
         -DKF6_HOST_TOOLING="$KF6_HOST_TOOLING" \
+        -DQML_IMPORT_PATH="$PREFIX/qml;$CRAFT_ROOT/qml" \
         "${KCFG_ARGS[@]}" \
         -DBUILD_TESTING=OFF \
         -DBUILD_QCH=OFF \

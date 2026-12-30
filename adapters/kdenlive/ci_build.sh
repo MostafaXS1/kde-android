@@ -278,6 +278,12 @@ fi
 echo "=== Stage 2c: Extra KF6 v6.33.0 (kfilemetadata, knotifyconfig, knewstuff, purpose) ==="
 bash "$ADAPTER/build_kf6_extra.sh" "$KF6_EXTRA_PREFIX" "$CRAFT_ROOT" "$ECM_DIR" "$WORK_DIR/kf6-extra"
 
+KPKG_TARGETS="$(find /opt/nativetooling6 /opt/nativetooling "$KF6_EXTRA_PREFIX" "$CRAFT_ROOT" -maxdepth 6 -name 'KF6PackageToolsTargets.cmake' 2>/dev/null | head -n 1 || true)"
+if [[ -n "$KPKG_TARGETS" ]]; then
+    echo "Found KF6PackageToolsTargets.cmake: $KPKG_TARGETS"
+    KCFG_ARGS+=(-D"KPACKAGE_TARGETSFILE=$KPKG_TARGETS")
+fi
+
 export PKG_CONFIG_LIBDIR="$FFMPEG_PREFIX/lib/pkgconfig:$MLT_PREFIX/lib/pkgconfig:$KDDW_PREFIX/lib/pkgconfig:$KF6_EXTRA_PREFIX/lib/pkgconfig:$CRAFT_ROOT/lib/pkgconfig"
 export PKG_CONFIG_PATH="$PKG_CONFIG_LIBDIR"
 
