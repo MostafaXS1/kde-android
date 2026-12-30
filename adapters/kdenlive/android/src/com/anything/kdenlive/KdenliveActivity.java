@@ -48,11 +48,12 @@ public class KdenliveActivity extends QtActivity {
     public static final int DEFAULT_LONG_PRESS_MS = 500;
     public static final int MIN_LONG_PRESS_MS = 135;
     public static final int MAX_LONG_PRESS_MS = 4000;
-    private static final String[] ASSET_ROOTS = {"mlt-7", "kdenlive", "etc", "kxmlgui5", "icons", "qml"};
+    private static final String[] ASSET_ROOTS = {"mlt-7", "kdenlive", "icons", "qml"};
 
     private static volatile KdenliveActivity sInstance;
     private static volatile boolean sImmersiveMode = true;
     private static volatile int sLongPressMs = DEFAULT_LONG_PRESS_MS;
+    private long mLastImmersiveReapplyMs = 0L;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -75,6 +76,22 @@ public class KdenliveActivity extends QtActivity {
         super.onCreate(savedInstanceState);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             getWindow().setDecorFitsSystemWindows(!sImmersiveMode);
+            getWindow().getDecorView().setOnApplyWindowInsetsListener((v, insets) -> {
+                if (sImmersiveMode
+                        && (insets.isVisible(WindowInsets.Type.statusBars())
+                            || insets.isVisible(WindowInsets.Type.navigationBars()))) {
+                    long now = android.os.SystemClock.uptimeMillis();
+                    if (now - mLastImmersiveReapplyMs >= 350L) {
+                        mLastImmersiveReapplyMs = now;
+                        v.post(() -> {
+                            if (sImmersiveMode) {
+                                applyImmersiveMode();
+                            }
+                        });
+                    }
+                }
+                return v.onApplyWindowInsets(insets);
+            });
         }
         applyImmersiveMode();
         // QtActivity resets window insets after surface creation; re-apply once settled if immersive.
@@ -166,6 +183,23 @@ public class KdenliveActivity extends QtActivity {
                 .apply();
         act.writeLongPressFile(clamped);
         Log.i(TAG, "Updated long-press right-click delay=" + clamped + "ms");
+    }
+
+    public static void reapplyImmersiveMode() {
+        final KdenliveActivity act = sInstance;
+        if (act == null || !sImmersiveMode) {
+            return;
+        }
+        act.runOnUiThread(() -> {
+            if (!sImmersiveMode) return;
+            act.applyImmersiveMode();
+            act.getWindow().getDecorView().postDelayed(() -> {
+                if (sImmersiveMode) act.applyImmersiveMode();
+            }, 400);
+            act.getWindow().getDecorView().postDelayed(() -> {
+                if (sImmersiveMode) act.applyImmersiveMode();
+            }, 1200);
+        });
     }
 
     public static void performLongPressHaptic() {

@@ -19,7 +19,7 @@ SDL2_CMAKE_ARGS=()
 MLT_STAMP="mlt-${MLT_VERSION}-mediacodec-noavdev"
 if [[ -n "$SDL2_PREFIX" && -f "$SDL2_PREFIX/lib/libSDL2.so" ]]; then
     SDL2_ENABLED=ON
-    MLT_STAMP="mlt-${MLT_VERSION}-mediacodec-noavdev-sdl2-mainready"
+    MLT_STAMP="mlt-${MLT_VERSION}-mediacodec-noavdev-sdl2-mainready-skipcore"
     SDL2_CMAKE_ARGS+=(-D"SDL2_DIR=$SDL2_PREFIX/lib/cmake/SDL2")
 fi
 if [[ -f "$PREFIX/lib/cmake/Mlt7/Mlt7Config.cmake" ]] && grep -q "$MLT_STAMP" "$PREFIX/.kdenlive-mlt-stamp" 2>/dev/null; then

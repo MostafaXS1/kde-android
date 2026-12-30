@@ -18,6 +18,7 @@ fi
 
 echo "Preparing $TITLE ($APP, mode=$MODE) from $SRC_ABS"
 cp -f "$ADAPTER/plasma_android.h" "$SRC_ABS/src/plasma_android.h"
+cp -f "$ADAPTER/android_render.h" "$SRC_ABS/src/android_render.h"
 python3 "$ADAPTER/patch_kdenlive.py" "$SRC_ABS"
 
 mkdir -p "$SRC_ABS/android-kdenlive"

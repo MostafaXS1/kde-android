@@ -45,10 +45,12 @@
 #include <QStyleFactory>
 #include <QTimer>
 #include <QToolBar>
+#include <QToolButton>
 #include <QTouchEvent>
 #include <QVBoxLayout>
 #include <QWheelEvent>
 #include <QWidget>
+#include <climits>
 #ifdef Q_OS_ANDROID
 #include <QJniObject>
 #endif
@@ -206,20 +208,44 @@ inline void showAndroidSettingsDialog(QMainWindow *mw)
     dlg->open();
 }
 
+inline void reapplyImmersiveModeDelayed()
+{
+#ifdef Q_OS_ANDROID
+    QJniObject::callStaticMethod<void>(
+        "com/anything/kdenlive/KdenliveActivity", "reapplyImmersiveMode", "()V");
+#endif
+}
+
 inline void attachAndroidToolbarButton(QMainWindow *mw, int attempt = 0)
 {
     if (!mw || mw->property("_plasma_android_btn_added").toBool()) {
         return;
     }
-    QToolBar *target = nullptr;
+    QToolBar *extraTb = nullptr;
+    QToolBar *mainTb = nullptr;
+    QToolBar *topMostTb = nullptr;
+    int topMostY = INT_MAX;
     for (QToolBar *tb : mw->findChildren<QToolBar *>()) {
-        if (tb && tb->orientation() == Qt::Horizontal && tb->isVisible() && tb->actions().size() >= 3) {
-            target = tb;
-            break;
+        if (!tb || tb->orientation() != Qt::Horizontal || !tb->isVisible() || tb->actions().isEmpty()) {
+            continue;
+        }
+        const QString name = tb->objectName();
+        if (name == QLatin1String("extraToolBar")) {
+            extraTb = tb;
+        } else if (name == QLatin1String("mainToolBar")) {
+            mainTb = tb;
+        }
+        if (tb->parentWidget() == mw) {
+            const int y = tb->mapTo(mw, QPoint(0, 0)).y();
+            if (y < topMostY) {
+                topMostY = y;
+                topMostTb = tb;
+            }
         }
     }
+    QToolBar *target = extraTb ? extraTb : (mainTb ? mainTb : topMostTb);
     if (!target) {
-        if (attempt < 5) {
+        if (attempt < 6) {
             QPointer<QMainWindow> safeMw(mw);
             QTimer::singleShot(attempt == 0 ? 400 : 1000, mw, [safeMw, attempt]() {
                 attachAndroidToolbarButton(safeMw.data(), attempt + 1);
@@ -229,14 +255,19 @@ inline void attachAndroidToolbarButton(QMainWindow *mw, int attempt = 0)
     }
     mw->setProperty("_plasma_android_btn_added", true);
     target->addSeparator();
-    auto *act = target->addAction(QIcon::fromTheme(QStringLiteral("preferences-system")), QStringLiteral("Android"));
-    act->setToolTip(QStringLiteral("Android Settings (Immersive Mode & Right-Click Hold Delay)"));
+    auto *btn = new QToolButton(target);
+    btn->setText(QStringLiteral("Android"));
+    btn->setIcon(QIcon::fromTheme(QStringLiteral("preferences-system")));
+    btn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    btn->setToolTip(QStringLiteral("Android Settings (Immersive Mode & Right-Click Hold Delay)"));
+    btn->setFocusPolicy(Qt::NoFocus);
     QPointer<QMainWindow> safeMw(mw);
-    QObject::connect(act, &QAction::triggered, mw, [safeMw]() {
+    QObject::connect(btn, &QToolButton::clicked, mw, [safeMw]() {
         if (safeMw) {
             showAndroidSettingsDialog(safeMw.data());
         }
     });
+    target->addWidget(btn);
     qInfo() << "PlasmaPopupWM attached Android settings button to toolbar" << target->objectName();
 }
 
@@ -1362,6 +1393,9 @@ protected:
                                 }
                             }
                         });
+                    }
+                    if (wantFs) {
+                        reapplyImmersiveModeDelayed();
                     }
                     attachAndroidToolbarButton(mw);
                 }

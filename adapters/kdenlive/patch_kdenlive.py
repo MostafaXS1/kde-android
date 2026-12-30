@@ -104,7 +104,7 @@ extern "C" {
                 search.prepend(iconsBase);
             }
             QIcon::setThemeSearchPaths(search);
-            QIcon::setThemeName(QStringLiteral("breeze"));
+            QIcon::setThemeName(QStringLiteral("breeze-dark"));
         }
     }
 #else
@@ -455,7 +455,7 @@ def patch_splash_cpp(path: Path) -> None:
 
 def patch_wizard_cpp(path: Path) -> None:
     text = path.read_text(encoding="utf-8")
-    if "KDENLIVE_ANDROID_WIZARD" in text:
+    if "KDENLIVE_ANDROID_WIZARD_V2" in text:
         print("kdenlive src/dialogs/wizard.cpp: already patched")
         return
 
@@ -470,7 +470,7 @@ def patch_wizard_cpp(path: Path) -> None:
             """#ifdef Q_OS_WIN
     kdenliverenderpath = QCoreApplication::applicationDirPath() + QStringLiteral("/kdenlive_render.exe");
 #elif defined(Q_OS_ANDROID)
-    // KDENLIVE_ANDROID_WIZARD: bundled as libkdenlive_render.so in nativeLibraryDir.
+    // KDENLIVE_ANDROID_WIZARD_V2: bundled as libkdenlive_render.so (actual export runs in-process).
     kdenliverenderpath = QCoreApplication::applicationDirPath() + QStringLiteral("/libkdenlive_render.so");
 #else
     kdenliverenderpath = QCoreApplication::applicationDirPath() + QStringLiteral("/kdenlive_render");
@@ -502,8 +502,241 @@ def patch_wizard_cpp(path: Path) -> None:
     else:
         print("warning: wizard.cpp sdl/rtaudio anchor not found")
 
+    # Suppress optional desktop-only module/CLI warnings on Android so first launch stays clean.
+    hw_anchor = """#if defined(Q_OS_MAC)
+        cb_vaapi->setVisible(false);
+#endif"""
+    if hw_anchor in text:
+        text = text.replace(
+            hw_anchor,
+            """#if defined(Q_OS_MAC) || defined(Q_OS_ANDROID)
+        cb_vaapi->setVisible(false);
+#endif
+#if defined(Q_OS_ANDROID)
+        cb_nvidia->setVisible(false);
+        auto *mcLabel = new QLabel(i18n("Hardware acceleration: Android MediaCodec (H.264 / HEVC)"), this);
+        m_startLayout->addWidget(mcLabel);
+#endif""",
+            1,
+        )
+
+    optional_blocks = [
+        (
+            """        if (!hasFrei0r) {
+            // Frei0r effects not found
+            qDebug() << "Missing Frei0r module";
+            m_warnings.append(
+                i18n("<li>Missing package: <b>Frei0r</b> effects (frei0r-plugins)<br/>provides many effects and transitions. Install recommended</li>"));
+        }""",
+            """#ifndef Q_OS_ANDROID
+        if (!hasFrei0r) {
+            // Frei0r effects not found
+            qDebug() << "Missing Frei0r module";
+            m_warnings.append(
+                i18n("<li>Missing package: <b>Frei0r</b> effects (frei0r-plugins)<br/>provides many effects and transitions. Install recommended</li>"));
+        }
+#endif""",
+        ),
+        (
+            """            if (!hasSubtitle) {
+                // avfilter.subtitles effect not found
+                qDebug() << "Missing avfilter.subtitles module";
+                m_warnings.append(i18n("<li>Missing filter: <b>avfilter.subtitles</b><br/>required for subtitle feature. Install recommended</li>"));
+            }""",
+            """#ifndef Q_OS_ANDROID
+            if (!hasSubtitle) {
+                // avfilter.subtitles effect not found
+                qDebug() << "Missing avfilter.subtitles module";
+                m_warnings.append(i18n("<li>Missing filter: <b>avfilter.subtitles</b><br/>required for subtitle feature. Install recommended</li>"));
+            }
+#endif""",
+        ),
+        (
+            """        // Animation module
+        if (!producersItemList.contains(QStringLiteral("glaxnimate"))) {
+            qDebug() << "Missing Glaxnimate MLT module";
+            m_warnings.append(i18n("<li>Missing MLT module: <b>glaxnimate</b><br/>required to load Lottie animations</li>"));
+            m_brokenModule = true;
+        }""",
+            """#ifndef Q_OS_ANDROID
+        // Animation module
+        if (!producersItemList.contains(QStringLiteral("glaxnimate"))) {
+            qDebug() << "Missing Glaxnimate MLT module";
+            m_warnings.append(i18n("<li>Missing MLT module: <b>glaxnimate</b><br/>required to load Lottie animations</li>"));
+            m_brokenModule = true;
+        }
+#endif""",
+        ),
+        (
+            """                warnings.append(i18n("<li>Missing app: <b>ffmpeg</b><br/>required for proxy clips and transcoding</li>"));""",
+            """#ifndef Q_OS_ANDROID
+                warnings.append(i18n("<li>Missing app: <b>ffmpeg</b><br/>required for proxy clips and transcoding</li>"));
+#endif""",
+        ),
+        (
+            """                infos.append(i18n("<li>Missing app: <b>ffplay</b><br/>recommended for some preview jobs</li>"));""",
+            """#ifndef Q_OS_ANDROID
+                infos.append(i18n("<li>Missing app: <b>ffplay</b><br/>recommended for some preview jobs</li>"));
+#endif""",
+        ),
+        (
+            """                infos.append(i18n("<li>Missing app: <b>ffprobe</b><br/>recommended for extra clip analysis</li>"));""",
+            """#ifndef Q_OS_ANDROID
+                infos.append(i18n("<li>Missing app: <b>ffprobe</b><br/>recommended for extra clip analysis</li>"));
+#endif""",
+        ),
+    ]
+    for old_b, new_b in optional_blocks:
+        if old_b in text:
+            text = text.replace(old_b, new_b, 1)
+        else:
+            print(f"warning: wizard.cpp optional block not found: {old_b[:60]!r}")
+
     path.write_text(text, encoding="utf-8")
-    print("kdenlive src/dialogs/wizard.cpp: libkdenlive_render.so & Android audio check patched")
+    print("kdenlive src/dialogs/wizard.cpp: libkdenlive_render.so & clean Android checks patched")
+
+
+def patch_renderwidget_cpp(path: Path) -> None:
+    text = path.read_text(encoding="utf-8")
+    if "KDENLIVE_ANDROID_INPROC_RENDER" in text:
+        print("kdenlive src/dialogs/renderwidget.cpp: already patched")
+        return
+
+    inc_anchor = '#include "render/renderrequest.h"'
+    if inc_anchor not in text:
+        raise SystemExit("ERROR: renderwidget.cpp renderrequest.h include anchor not found")
+    text = text.replace(
+        inc_anchor,
+        inc_anchor
+        + """
+#ifdef Q_OS_ANDROID
+// KDENLIVE_ANDROID_INPROC_RENDER
+#include "android_render.h"
+#endif""",
+        1,
+    )
+
+    doc_anchor = """void RenderWidget::updateDocumentPath()
+{
+    m_view.out_file->setStartDir(QUrl::fromLocalFile(pCore->currentDoc()->projectRenderFolder()));
+    if (m_view.out_file->text().isEmpty()) {
+        return;
+    }
+    const QString fileName = QFileInfo(m_view.out_file->text()).fileName();
+    m_view.out_file->setText(pCore->currentDoc()->projectRenderFolder() + "/" + fileName);
+    parseScriptFiles();
+}"""
+    if doc_anchor in text:
+        text = text.replace(
+            doc_anchor,
+            """void RenderWidget::updateDocumentPath()
+{
+    QString renderFolder = pCore->currentDoc()->projectRenderFolder();
+#ifdef Q_OS_ANDROID
+    if (renderFolder.isEmpty() || renderFolder.startsWith(QLatin1String("/data/"))
+        || renderFolder.contains(QLatin1String("/Android/data/"))) {
+        for (const QString &cand : {QStringLiteral("/storage/emulated/0/Movies"),
+                                    QStringLiteral("/storage/emulated/0/Download"),
+                                    QStringLiteral("/storage/emulated/0")}) {
+            if (QDir(cand).exists()) {
+                renderFolder = cand;
+                break;
+            }
+        }
+    }
+#endif
+    m_view.out_file->setStartDir(QUrl::fromLocalFile(renderFolder));
+    if (m_view.out_file->text().isEmpty()) {
+        return;
+    }
+    const QString fileName = QFileInfo(m_view.out_file->text()).fileName();
+    m_view.out_file->setText(renderFolder + "/" + fileName);
+    parseScriptFiles();
+}""",
+            1,
+        )
+    else:
+        print("warning: renderwidget.cpp updateDocumentPath anchor not found")
+
+    start_anchor = """void RenderWidget::startRendering(RenderJobItem *item)
+{
+    auto rendererArgs = item->data(1, ParametersRole).toStringList();
+    qDebug() << "starting kdenlive_render process using: " << KdenliveSettings::kdenliverendererpath();"""
+    if start_anchor not in text:
+        raise SystemExit("ERROR: renderwidget.cpp startRendering anchor not found")
+    text = text.replace(
+        start_anchor,
+        """void RenderWidget::startRendering(RenderJobItem *item)
+{
+    auto rendererArgs = item->data(1, ParametersRole).toStringList();
+#ifdef Q_OS_ANDROID
+    if (kdenlive_android::startAndroidRenderJob(rendererArgs, item->text(1), pCore->window())) {
+        KNotification::event(QStringLiteral("RenderStarted"), i18n("Rendering %1 started", item->text(1)), QPixmap());
+        return;
+    }
+#endif
+    qDebug() << "starting kdenlive_render process using: " << KdenliveSettings::kdenliverendererpath();""",
+        1,
+    )
+
+    path.write_text(text, encoding="utf-8")
+    print("kdenlive src/dialogs/renderwidget.cpp: in-process Android MLT export + Movies output path patched")
+
+
+def patch_renderserver_cpp(path: Path) -> None:
+    text = path.read_text(encoding="utf-8")
+    if "KDENLIVE_ANDROID_INPROC_ABORT" in text:
+        print("kdenlive src/render/renderserver.cpp: already patched")
+        return
+
+    inc_anchor = '#include "mainwindow.h"'
+    if inc_anchor not in text:
+        raise SystemExit("ERROR: renderserver.cpp mainwindow.h include anchor not found")
+    text = text.replace(
+        inc_anchor,
+        inc_anchor
+        + """
+#ifdef Q_OS_ANDROID
+// KDENLIVE_ANDROID_INPROC_ABORT
+#include "android_render.h"
+#endif""",
+        1,
+    )
+
+    abort_anchor = """void RenderServer::abortJob(const QString &job)
+{
+    if (m_jobSocket.contains(job)) {"""
+    if abort_anchor in text:
+        text = text.replace(
+            abort_anchor,
+            """void RenderServer::abortJob(const QString &job)
+{
+#ifdef Q_OS_ANDROID
+    if (kdenlive_android::abortAndroidRenderJob(job)) {
+        return;
+    }
+#endif
+    if (m_jobSocket.contains(job)) {""",
+            1,
+        )
+
+    abort_all_anchor = """void RenderServer::abortAllJobs()
+{
+    for (auto i = m_jobSocket.cbegin(), end = m_jobSocket.cend(); i != end; ++i) {"""
+    if abort_all_anchor in text:
+        text = text.replace(
+            abort_all_anchor,
+            """void RenderServer::abortAllJobs()
+{
+#ifdef Q_OS_ANDROID
+    kdenlive_android::abortAllAndroidRenderJobs();
+#endif
+    for (auto i = m_jobSocket.cbegin(), end = m_jobSocket.cend(); i != end; ++i) {""",
+            1,
+        )
+
+    path.write_text(text, encoding="utf-8")
+    print("kdenlive src/render/renderserver.cpp: in-process render abort hooks patched")
 
 
 def patch_clipcreationdialog_cpp(path: Path) -> None:
@@ -609,6 +842,8 @@ def main() -> int:
     patch_splash_cpp(root / "src/dialogs/splash.cpp")
     patch_wizard_cpp(root / "src/dialogs/wizard.cpp")
     patch_clipcreationdialog_cpp(root / "src/dialogs/clipcreationdialog.cpp")
+    patch_renderwidget_cpp(root / "src/dialogs/renderwidget.cpp")
+    patch_renderserver_cpp(root / "src/render/renderserver.cpp")
     return 0
 
 

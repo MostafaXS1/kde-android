@@ -94,6 +94,10 @@ def patch_mlt_repository(path: Path) -> None:
         // only dlopen actual MLT plugins (libmlt*.so or Krita-style lib_mltplugin_*.so).
         const char *slash = strrchr(object_name, '/');
         const char *base_name = slash ? (slash + 1) : object_name;
+        if (strcmp(base_name, "libmlt-7.so") == 0
+            || strcmp(base_name, "libmlt++-7.so") == 0) {
+            continue;
+        }
         if (strncmp(base_name, "libmlt", 6) != 0
             && strncmp(base_name, "lib_mltplugin_", 14) != 0) {
             continue;

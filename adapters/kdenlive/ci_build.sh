@@ -374,10 +374,11 @@ if [[ -f "$SDL2_PREFIX/java/org/libsdl/app/SDLAudioManager.java" ]]; then
           "$KDENLIVE_SRC/android-kdenlive/src/org/libsdl/app/SDLAudioManager.java"
 fi
 
-# Bundle Breeze icons (.rcc light + dark) so toolbars/timeline/monitors render full icons
-if [[ -d "$BREEZE_PREFIX" ]]; then
+# Bundle deduplicated Breeze dark icons (.rcc only; drops unused 20MB light bundle)
+if [[ -f "$BREEZE_PREFIX/breeze-icons-dark.rcc" ]]; then
     mkdir -p "$KDENLIVE_SRC/android-kdenlive/assets/icons/breeze"
-    cp -f "$BREEZE_PREFIX"/breeze-icons*.rcc "$KDENLIVE_SRC/android-kdenlive/assets/icons/breeze/" 2>/dev/null || true
+    rm -f "$KDENLIVE_SRC/android-kdenlive/assets/icons/breeze/breeze-icons.rcc"
+    cp -f "$BREEZE_PREFIX/breeze-icons-dark.rcc" "$KDENLIVE_SRC/android-kdenlive/assets/icons/breeze/breeze-icons-dark.rcc"
 fi
 
 # Collect transitive DT_NEEDED runtime .so deps from CRAFT_ROOT for MLT plugins,
@@ -483,14 +484,26 @@ if [[ ! -d "$KDENLIVE_SRC/android-kdenlive/assets/icons/breeze" ]]; then
 fi
 ls -la "$KDENLIVE_SRC/android-kdenlive/assets/icons" 2>/dev/null || true
 
-# Strip debug sections (keeping symbol tables for readable crash backtraces) to shrink APK from ~195MB to ~60MB
-LLVM_STRIP="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
-if [[ -x "$LLVM_STRIP" ]]; then
-    echo "=== Stripping DWARF debug info (keeping symbols) from native libs ==="
-    for f in "$KDENLIVE_BUILD"/lib/*kdenlive_arm64-v8a.so "$KDENLIVE_INSTALL"/bin/*kdenlive_arm64-v8a.so "$KDENLIVE_SRC/android-kdenlive/libs/arm64-v8a/"*.so; do
-        [[ -f "$f" ]] && "$LLVM_STRIP" --strip-debug "$f" || true
+# Strip DWARF debug info (keeping symbol tables for readable crash backtraces) from ALL native libs
+LLVM_STRIP="$(find "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt" -name llvm-strip -type f 2>/dev/null | head -n 1 || true)"
+strip_so_dir() {
+    local d="$1"
+    [[ -d "$d" && -n "$LLVM_STRIP" && -x "$LLVM_STRIP" ]] || return 0
+    local before after
+    before="$(du -sm "$d" | awk '{print $1}')"
+    for f in "$d"/*.so; do
+        [[ -f "$f" ]] || continue
+        chmod u+w "$f" 2>/dev/null || true
+        "$LLVM_STRIP" --strip-debug "$f" || echo "NOTE: strip skipped for $f"
     done
-fi
+    after="$(du -sm "$d" | awk '{print $1}')"
+    echo "Stripped $d: ${before}MB -> ${after}MB"
+}
+echo "=== Stripping DWARF debug info (llvm-strip=${LLVM_STRIP:-<missing>}) ==="
+strip_so_dir "$KDENLIVE_SRC/android-kdenlive/libs/arm64-v8a"
+for f in "$KDENLIVE_BUILD"/lib/*kdenlive_arm64-v8a.so "$KDENLIVE_INSTALL"/bin/*kdenlive_arm64-v8a.so; do
+    [[ -f "$f" && -n "$LLVM_STRIP" && -x "$LLVM_STRIP" ]] && { chmod u+w "$f" 2>/dev/null || true; "$LLVM_STRIP" --strip-debug "$f" || true; }
+done
 
 echo "=== Package APK via Qt androiddeployqt / Gradle ==="
 cmake --build "$KDENLIVE_BUILD" --target kdenlive_prepare_apk_dir
@@ -519,6 +532,7 @@ if [[ ! -f "$KDENLIVE_BUILD/src/android-build/libs/arm64-v8a/libkdenlive_arm64-v
         cp -f "$FOUND_BIN" "$KDENLIVE_BUILD/src/android-build/libs/arm64-v8a/libkdenlive_arm64-v8a.so"
     fi
 fi
+strip_so_dir "$KDENLIVE_BUILD/src/android-build/libs/arm64-v8a"
 cmake --build "$KDENLIVE_BUILD" --target kdenlive_make_apk || \
     cmake --build "$KDENLIVE_BUILD" --target apk || {
         echo "=== Deployment settings ===" >&2
