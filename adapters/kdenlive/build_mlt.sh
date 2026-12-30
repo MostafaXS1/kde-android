@@ -133,12 +133,17 @@ echo "=== MLT resolved FFmpeg libraries ==="
 CORE_FFMPEG_RE='^(AVCODEC|AVFILTER|AVFORMAT|AVUTIL|SWRESAMPLE|SWSCALE)_(INCLUDE_DIRS|LIBRARIES):'
 grep -E "$CORE_FFMPEG_RE" "$BUILD_DIR/CMakeCache.txt" | sort || true
 for comp in AVCODEC AVFILTER AVFORMAT AVUTIL SWRESAMPLE SWSCALE; do
-    val="$(grep -E "^${comp}_LIBRARIES:FILEPATH=" "$BUILD_DIR/CMakeCache.txt" | cut -d= -f2- || true)"
+    val="$(grep -E "^${comp}_LIBRARIES:(FILEPATH|UNINITIALIZED|STRING)=" "$BUILD_DIR/CMakeCache.txt" | head -n 1 | cut -d= -f2- || true)"
     if [[ "$val" != "$FFMPEG_PREFIX/"* ]]; then
         echo "ERROR: ${comp}_LIBRARIES resolved to '$val' instead of under $FFMPEG_PREFIX!" >&2
         exit 1
     fi
 done
+FF_LIBS_VAL="$(grep -E "^FFMPEG_LIBRARIES:(STRING|UNINITIALIZED)=" "$BUILD_DIR/CMakeCache.txt" | head -n 1 | cut -d= -f2- || true)"
+if [[ "$FF_LIBS_VAL" == *"libavdevice"* || "$FF_LIBS_VAL" == *"libpostproc"* ]]; then
+    echo "ERROR: FFMPEG_LIBRARIES leaked libavdevice/libpostproc: $FF_LIBS_VAL" >&2
+    exit 1
+fi
 
 cmake --build "$BUILD_DIR" --parallel "$JOBS"
 cmake --install "$BUILD_DIR"
