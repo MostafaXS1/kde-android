@@ -328,7 +328,88 @@ echo "=== Configure Kdenlive ==="
 
 echo "=== Build & Install Kdenlive ==="
 cmake --build "$KDENLIVE_BUILD" --parallel "$JOBS" --target kdenlive kdenlive_render
-cmake --install "$KDENLIVE_BUILD"
+# Skip desktop Dolphin thumbnailer plugin (mltpreview) during install
+python3 - "$KDENLIVE_BUILD/cmake_install.cmake" <<'PY'
+from pathlib import Path
+import sys
+p = Path(sys.argv[1])
+lines = p.read_text(encoding="utf-8").splitlines(True)
+out = [("# skipped desktop thumbnailer\n" if "thumbnailer/cmake_install.cmake" in ln else ln) for ln in lines]
+p.write_text("".join(out), encoding="utf-8")
+PY
+cmake -DCMAKE_INSTALL_PREFIX="$KDENLIVE_INSTALL" -P "$KDENLIVE_BUILD/cmake_install.cmake"
+
+# Package kdenlive_render as libkdenlive_render.so so Android extracts it into nativeLibraryDir
+if [[ -f "$KDENLIVE_INSTALL/bin/kdenlive_render" ]]; then
+    mkdir -p "$KDENLIVE_SRC/android-kdenlive/libs/arm64-v8a"
+    cp -f "$KDENLIVE_INSTALL/bin/kdenlive_render" "$KDENLIVE_SRC/android-kdenlive/libs/arm64-v8a/libkdenlive_render.so"
+fi
+
+# Collect transitive DT_NEEDED runtime .so deps from CRAFT_ROOT for MLT plugins,
+# FFmpeg, KDDW, and Kdenlive (androiddeployqt misses MLT plugin DT_NEEDED such as libxml2_arm64-v8a.so).
+echo "=== Collecting transitive runtime libs from CRAFT_ROOT ==="
+READELF="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+python3 - "$READELF" "$CRAFT_ROOT/lib" "$KDENLIVE_SRC/android-kdenlive/libs/arm64-v8a" \
+    "$KDENLIVE_INSTALL/bin" "$MLT_PREFIX/lib" "$MLT_PREFIX/lib/mlt-7" \
+    "$FFMPEG_PREFIX/lib" "$KDDW_PREFIX/lib" "$KF6_EXTRA_PREFIX/lib" <<'PY'
+from pathlib import Path
+import re, shutil, subprocess, sys
+
+readelf, craft_lib, dest_dir = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
+roots = [Path(p) for p in sys.argv[4:] if Path(p).is_dir()]
+dest_dir.mkdir(parents=True, exist_ok=True)
+
+SYS_LIBS = {
+    "libc.so", "libm.so", "libdl.so", "liblog.so", "libandroid.so",
+    "libEGL.so", "libGLESv1_CM.so", "libGLESv2.so", "libGLESv3.so",
+    "libOpenSLES.so", "libmediandk.so", "libaaudio.so", "libvulkan.so",
+    "libz.so", "libjnigraphics.so", "libnativewindow.so", "libcamera2ndk.so",
+    "libc++_shared.so", "libOpenMAXAL.so",
+}
+provided = set()
+for r in roots:
+    for f in r.glob("*.so"):
+        provided.add(f.name)
+
+def needed(path: Path) -> list[str]:
+    out = subprocess.check_output([readelf, "-d", str(path)], text=True, stderr=subprocess.DEVNULL)
+    return re.findall(r"Shared library: \[([^\]]+)\]", out)
+
+queue = []
+seen = set()
+for r in roots:
+    for f in r.glob("*.so"):
+        queue.append(f)
+        seen.add(f.resolve())
+
+copied = []
+missing = set()
+while queue:
+    cur = queue.pop()
+    try:
+        deps = needed(cur)
+    except Exception:
+        continue
+    for d in deps:
+        if d in SYS_LIBS or d in provided or d.startswith("libQt6"):
+            continue
+        if (dest_dir / d).exists():
+            continue
+        cand = craft_lib / d
+        if cand.is_file():
+            shutil.copy2(cand, dest_dir / d)
+            copied.append(d)
+            rp = cand.resolve()
+            if rp not in seen:
+                seen.add(rp)
+                queue.append(cand)
+        else:
+            missing.add(d)
+
+print(f"Copied {len(copied)} transitive Craft libs: {', '.join(sorted(copied))}")
+if missing:
+    print(f"WARNING: unresolved DT_NEEDED libs (check if androiddeployqt provides): {', '.join(sorted(missing))}")
+PY
 
 echo "=== Package APK via Qt androiddeployqt / Gradle ==="
 cmake --build "$KDENLIVE_BUILD" --target kdenlive_make_apk || \
@@ -359,5 +440,18 @@ SIGNED="$OUT_DIR/kdenlive-arm64-v8a.apk"
 "$BUILD_TOOLS/apksigner" verify --verbose --min-sdk-version 24 "$SIGNED"
 "$BUILD_TOOLS/aapt2" dump badging "$SIGNED" | head -n 30
 echo "=== APK bundled native/MLT verification ==="
-unzip -l "$SIGNED" | grep -E "libkdenlive|lib_mltplugin_|libmelt\.so|libavcodec\.so|libkddockwidgets|assets/mlt-7/profiles/hdv_1080_25p" | head -n 60 || true
+unzip -l "$SIGNED" | grep -E "libkdenlive|lib_mltplugin_|libmelt\.so|libavcodec\.so|libkddockwidgets|libxml2|assets/mlt-7/profiles/hdv_1080_25p" | head -n 80 || true
+echo "=== Verify bundled libavcodec.so contains MediaCodec hw codecs ==="
+VERIFY_DIR="$WORK_DIR/apk-verify"
+rm -rf "$VERIFY_DIR" && mkdir -p "$VERIFY_DIR"
+unzip -q -o "$SIGNED" "lib/arm64-v8a/libavcodec.so" -d "$VERIFY_DIR"
+python3 - "$VERIFY_DIR/lib/arm64-v8a/libavcodec.so" <<'PY'
+from pathlib import Path
+import re, sys
+data = Path(sys.argv[1]).read_bytes()
+hits = sorted(set(m.decode() for m in re.findall(rb"(?:h264|hevc|vp8|vp9|av1)_mediacodec", data)))
+if not hits:
+    raise SystemExit("ERROR: Bundled libavcodec.so does NOT contain MediaCodec HW codecs!")
+print("PASS: Bundled libavcodec.so exposes MediaCodec HW codecs:", ", ".join(hits))
+PY
 echo "SUCCESS: $SIGNED ($(du -h "$SIGNED" | cut -f1))"
