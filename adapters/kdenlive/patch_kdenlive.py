@@ -323,11 +323,16 @@ def patch_src_cmake(path: Path) -> None:
     if target_line in text and "if(NOT ANDROID)\n    add_dependencies(kdenlive all_qmllint)" not in text:
         text = text.replace(
             target_line,
-            "if(NOT ANDROID)\n    add_dependencies(kdenlive all_qmllint)\nendif()",
+            """if(NOT ANDROID)
+    add_dependencies(kdenlive all_qmllint)
+else()
+    set_target_properties(kdenlive PROPERTIES
+        QT_ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_SOURCE_DIR}/android-kdenlive")
+endif()""",
             1,
         )
         path.write_text(text, encoding="utf-8")
-        print("kdenlive src/CMakeLists.txt: guarded all_qmllint for Android")
+        print("kdenlive src/CMakeLists.txt: guarded all_qmllint + set QT_ANDROID_PACKAGE_SOURCE_DIR")
     else:
         print("kdenlive src/CMakeLists.txt: all_qmllint already guarded")
 

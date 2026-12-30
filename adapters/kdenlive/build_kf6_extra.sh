@@ -45,6 +45,7 @@ PKGS=(
     knotifyconfig
     knewstuff
     purpose
+    kio
 )
 
 mkdir -p "$PREFIX" "$WORK" "$PREFIX/.stamps"
@@ -112,6 +113,32 @@ for pkg in "${PKGS[@]}"; do
             ;;
         kirigami|kitemmodels|kcmutils|knewstuff|purpose)
             EXTRA_FLAGS+=(-DKDE_INSTALL_QMLDIR=qml -DCMAKE_DISABLE_FIND_PACKAGE_KF6DocTools=ON)
+            ;;
+        kio)
+            # Upstream KIO v6.33.0 skips filewidgets on Android even though KIOFileWidgets
+            # has no X11/Wayland/DBus deps; enable it so Kdenlive keeps KUrlRequester/KFileWidget.
+            python3 - "$SRC/src/CMakeLists.txt" <<'PY'
+from pathlib import Path
+import sys
+p = Path(sys.argv[1])
+t = p.read_text(encoding="utf-8")
+old = "        if (NOT ANDROID)\n            add_subdirectory(filewidgets)\n            add_subdirectory(urifilters)\n        endif()"
+new = "        add_subdirectory(filewidgets)\n        if (NOT ANDROID)\n            add_subdirectory(urifilters)\n        endif()"
+if old in t:
+    p.write_text(t.replace(old, new, 1), encoding="utf-8")
+    print("kio src/CMakeLists.txt: enabled KIOFileWidgets for Android")
+else:
+    raise SystemExit("ERROR: kio src/CMakeLists.txt filewidgets anchor not found")
+PY
+            EXTRA_FLAGS+=(
+                -DKIOCORE_ONLY=OFF
+                -DKIOGUI_ONLY=OFF
+                -DENABLE_PCH=OFF
+                -DCMAKE_DISABLE_FIND_PACKAGE_KF6DocTools=ON
+                -DCMAKE_DISABLE_FIND_PACKAGE_KF6Crash=ON
+                -DCMAKE_DISABLE_FIND_PACKAGE_KF6KDED=ON
+                -DCMAKE_DISABLE_FIND_PACKAGE_ACL=ON
+            )
             ;;
     esac
 

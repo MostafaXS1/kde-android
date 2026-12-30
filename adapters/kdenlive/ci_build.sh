@@ -324,7 +324,6 @@ echo "=== Configure Kdenlive ==="
     -DBUILD_TESTING=OFF \
     -DBUILD_QCH=OFF \
     -DRELEASE_BUILD=ON \
-    -DQT_ANDROID_PACKAGE_SOURCE_DIR="$KDENLIVE_SRC/android-kdenlive" \
     -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-z,max-page-size=16384"
 
 echo "=== Build & Install Kdenlive ==="
