@@ -198,11 +198,18 @@ echo "=== Stage 2b: KDDockWidgets 2.4.1 ==="
 bash "$ADAPTER/build_kddockwidgets.sh" "$KDDW_PREFIX" "$CRAFT_ROOT" "$WORK_DIR/kddw"
 
 # ------------------------------------------------------------------
-# Stage 3: Build/reuse patched MLT v7.42.0 (MediaCodec + Android plugin loader)
+# Stage 2e: Build/reuse SDL2 2.32.2 (AAudio/OpenSL ES for MLT sdl2_audio)
+# ------------------------------------------------------------------
+SDL2_PREFIX="$CACHE_DIR/sdl2-arm64"
+echo "=== Stage 2e: SDL2 2.32.2 Android audio ==="
+bash "$ADAPTER/build_sdl2_audio.sh" "$SDL2_PREFIX" "$WORK_DIR/sdl2"
+
+# ------------------------------------------------------------------
+# Stage 3: Build/reuse patched MLT v7.42.0 (MediaCodec + SDL2 audio + Android plugin loader)
 # ------------------------------------------------------------------
 MLT_PREFIX="$CACHE_DIR/mlt-arm64"
-echo "=== Stage 3: MLT v7.42.0 (MediaCodec + Android plugin loader) ==="
-bash "$ADAPTER/build_mlt.sh" "$MLT_PREFIX" "$CRAFT_ROOT" "$FFMPEG_PREFIX" "$WORK_DIR/mlt"
+echo "=== Stage 3: MLT v7.42.0 (MediaCodec + SDL2 audio + Android plugin loader) ==="
+bash "$ADAPTER/build_mlt.sh" "$MLT_PREFIX" "$CRAFT_ROOT" "$FFMPEG_PREFIX" "$WORK_DIR/mlt" "$SDL2_PREFIX"
 
 # ------------------------------------------------------------------
 # Stage 4: Fetch, patch, build & package Kdenlive APK
@@ -238,6 +245,8 @@ export MLT_INSTALL_PREFIX="$MLT_PREFIX"
 export FFMPEG_INSTALL_PREFIX="$FFMPEG_PREFIX"
 export KDDW_INSTALL_PREFIX="$KDDW_PREFIX"
 export KF6_EXTRA_PREFIX="$CACHE_DIR/kf6-extra-arm64"
+export SDL2_INSTALL_PREFIX="$SDL2_PREFIX"
+export BREEZE_PREFIX="$CACHE_DIR/breeze-icons"
 export ANDROID_ABI="arm64-v8a"
 
 QT_CMAKE="$CRAFT_ROOT/bin/qt-cmake"
@@ -273,6 +282,10 @@ else
     echo "WARNING: KF6ConfigCompilerTargets.cmake not found; checking /opt/nativetooling6" >&2
     find /opt/nativetooling6 -maxdepth 5 2>/dev/null | head -n 40 || true
 fi
+
+# Stage 2d: Host-build Breeze Icons v6.33.0 binary .rcc bundles (light + dark)
+echo "=== Stage 2d: Breeze Icons v6.33.0 (.rcc) ==="
+bash "$ADAPTER/build_breeze_icons.sh" "$BREEZE_PREFIX" "$ECM_DIR" "$WORK_DIR/breeze"
 
 # Stage 2c: Build/reuse the 4 KF6 v6.33.0 frameworks skipped by Craft on Android
 echo "=== Stage 2c: Extra KF6 v6.33.0 (kfilemetadata, knotifyconfig, knewstuff, purpose) ==="
@@ -354,13 +367,26 @@ if [[ -n "$LIBOMP_SO" ]]; then
     cp -f "$LIBOMP_SO" "$KDENLIVE_SRC/android-kdenlive/libs/arm64-v8a/libomp.so"
 fi
 
+# Bundle standalone SDLAudioManager.java for MLT's sdl2_audio consumer
+if [[ -f "$SDL2_PREFIX/java/org/libsdl/app/SDLAudioManager.java" ]]; then
+    mkdir -p "$KDENLIVE_SRC/android-kdenlive/src/org/libsdl/app"
+    cp -f "$SDL2_PREFIX/java/org/libsdl/app/SDLAudioManager.java" \
+          "$KDENLIVE_SRC/android-kdenlive/src/org/libsdl/app/SDLAudioManager.java"
+fi
+
+# Bundle Breeze icons (.rcc light + dark) so toolbars/timeline/monitors render full icons
+if [[ -d "$BREEZE_PREFIX" ]]; then
+    mkdir -p "$KDENLIVE_SRC/android-kdenlive/assets/icons/breeze"
+    cp -f "$BREEZE_PREFIX"/breeze-icons*.rcc "$KDENLIVE_SRC/android-kdenlive/assets/icons/breeze/" 2>/dev/null || true
+fi
+
 # Collect transitive DT_NEEDED runtime .so deps from CRAFT_ROOT for MLT plugins,
 # FFmpeg, KDDW, and Kdenlive (androiddeployqt misses MLT plugin DT_NEEDED such as libxml2_arm64-v8a.so).
 echo "=== Collecting transitive runtime libs from CRAFT_ROOT ==="
 READELF="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
 python3 - "$READELF" "$CRAFT_ROOT/lib" "$KDENLIVE_SRC/android-kdenlive/libs/arm64-v8a" \
     "$KDENLIVE_INSTALL/bin" "$MLT_PREFIX/lib" "$MLT_PREFIX/lib/mlt-7" \
-    "$FFMPEG_PREFIX/lib" "$KDDW_PREFIX/lib" "$KF6_EXTRA_PREFIX/lib" <<'PY'
+    "$FFMPEG_PREFIX/lib" "$KDDW_PREFIX/lib" "$KF6_EXTRA_PREFIX/lib" "$SDL2_PREFIX/lib" <<'PY'
 from pathlib import Path
 import re, shutil, subprocess, sys
 
@@ -522,7 +548,7 @@ SIGNED="$OUT_DIR/kdenlive-arm64-v8a.apk"
     --out "$SIGNED" "$ALIGNED"
 
 "$BUILD_TOOLS/apksigner" verify --verbose --min-sdk-version 24 "$SIGNED"
-"$BUILD_TOOLS/aapt2" dump badging "$SIGNED" | head -n 30
+"$BUILD_TOOLS/aapt2" dump badging "$SIGNED" | head -n 30 || true
 echo "=== APK bundled native/MLT verification ==="
 unzip -l "$SIGNED" | grep -E "libkdenlive|lib_mltplugin_|libmelt\.so|libavcodec\.so|libkddockwidgets|libxml2|libomp\.so|assets/mlt-7/profiles/hdv_1080_25p" | head -n 100 || true
 echo "=== Verify MediaCodec HW codecs & full DT_NEEDED closure inside APK ==="

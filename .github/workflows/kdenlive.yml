@@ -39,8 +39,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .kdenlive-cache
-          key: kdenlive-android-deps-v4-qt611-${{ hashFiles('adapters/kdenlive/build_ffmpeg_mediacodec.sh', 'adapters/kdenlive/build_kddockwidgets.sh', 'adapters/kdenlive/build_kf6_extra.sh', 'adapters/kdenlive/build_mlt.sh', 'adapters/kdenlive/patch_mlt.py', 'adapters/kdenlive/craft.ini') }}
+          key: kdenlive-android-deps-v5-qt611-${{ hashFiles('adapters/kdenlive/build_ffmpeg_mediacodec.sh', 'adapters/kdenlive/build_kddockwidgets.sh', 'adapters/kdenlive/build_kf6_extra.sh', 'adapters/kdenlive/build_breeze_icons.sh', 'adapters/kdenlive/build_sdl2_audio.sh', 'adapters/kdenlive/build_mlt.sh', 'adapters/kdenlive/patch_mlt.py', 'adapters/kdenlive/craft.ini') }}
           restore-keys: |
+            kdenlive-android-deps-v5-qt611-
             kdenlive-android-deps-v4-qt611-
             kdenlive-android-deps-v3-qt611-
             kdenlive-android-deps-v2-qt611-
@@ -48,7 +49,16 @@ jobs:
 
       - name: Pull KDE android-qt611-ci image
         run: |
-          docker pull invent-registry.kde.org/sysadmin/ci-images/android-qt611-ci:latest
+          PULLED=0
+          for i in 1 2 3 4 5; do
+            if docker pull invent-registry.kde.org/sysadmin/ci-images/android-qt611-ci:latest; then
+              PULLED=1
+              break
+            fi
+            echo "docker pull attempt $i failed; retrying in $((i*10))s..."
+            sleep $((i*10))
+          done
+          test "$PULLED" = 1
           df -h
 
       - name: Build Kdenlive APK inside KDE Qt6 Android container

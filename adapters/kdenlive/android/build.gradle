@@ -27,6 +27,7 @@ ext {
     ffmpegPrefix = System.getenv('FFMPEG_INSTALL_PREFIX') ?: installPrefix
     kddwPrefix = System.getenv('KDDW_INSTALL_PREFIX') ?: installPrefix
     kf6ExtraPrefix = System.getenv('KF6_EXTRA_PREFIX') ?: installPrefix
+    sdl2Prefix = System.getenv('SDL2_INSTALL_PREFIX') ?: ''
     qtAndroidBase = project.hasProperty('qt5AndroidDir') ? project.property('qt5AndroidDir') :
                     (project.hasProperty('qtAndroidDir') ? project.property('qtAndroidDir') : '')
 }
@@ -43,6 +44,13 @@ tasks.register('copyKf6ExtraLibs', Copy) {
     from "$kf6ExtraPrefix/lib"
     into "libs/$abi"
     include "*.so"
+}
+
+tasks.register('copySdl2Libs', Copy) {
+    onlyIf { sdl2Prefix && file("$sdl2Prefix/lib").exists() }
+    from "$sdl2Prefix/lib"
+    into "libs/$abi"
+    include "libSDL2*.so"
 }
 
 // Krita-style plugin rename so Android extracts MLT plugins into nativeLibraryDir.
@@ -166,5 +174,5 @@ android {
         abortOnError false
     }
 
-    preBuild.dependsOn(copyMltPlugins, copyExtraMltFiles, copyFfmpegLibs, copyMltCoreLibs, copyMeltExecutable, copyKddwLibs, copyKf6ExtraLibs, copyKdenliveAssets)
+    preBuild.dependsOn(copyMltPlugins, copyExtraMltFiles, copyFfmpegLibs, copyMltCoreLibs, copyMeltExecutable, copyKddwLibs, copyKf6ExtraLibs, copySdl2Libs, copyKdenliveAssets)
 }

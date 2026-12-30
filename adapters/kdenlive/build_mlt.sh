@@ -2,10 +2,11 @@
 # Cross-compile MLT v7.42.0 for Android arm64-v8a against MediaCodec FFmpeg + Qt6.
 set -Eeuo pipefail
 
-PREFIX="${1:?Usage: build_mlt.sh <install-prefix> <craft-root> <ffmpeg-prefix> [work-dir]}"
+PREFIX="${1:?Usage: build_mlt.sh <install-prefix> <craft-root> <ffmpeg-prefix> [work-dir] [sdl2-prefix]}"
 CRAFT_ROOT="${2:?}"
 FFMPEG_PREFIX="${3:?}"
 WORK="${4:-/tmp/kdenlive-mlt-build}"
+SDL2_PREFIX="${5:-}"
 JOBS="$(nproc 2>/dev/null || echo 4)"
 API="${ANDROID_API:-28}"
 
@@ -13,7 +14,14 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 MLT_VERSION="${MLT_VERSION:-7.42.0}"
 MLT_URL="https://github.com/mltframework/mlt/archive/refs/tags/v${MLT_VERSION}.tar.gz"
 
+SDL2_ENABLED=OFF
+SDL2_CMAKE_ARGS=()
 MLT_STAMP="mlt-${MLT_VERSION}-mediacodec-noavdev"
+if [[ -n "$SDL2_PREFIX" && -f "$SDL2_PREFIX/lib/libSDL2.so" ]]; then
+    SDL2_ENABLED=ON
+    MLT_STAMP="mlt-${MLT_VERSION}-mediacodec-noavdev-sdl2"
+    SDL2_CMAKE_ARGS+=(-D"SDL2_DIR=$SDL2_PREFIX/lib/cmake/SDL2")
+fi
 if [[ -f "$PREFIX/lib/cmake/Mlt7/Mlt7Config.cmake" ]] && grep -q "$MLT_STAMP" "$PREFIX/.kdenlive-mlt-stamp" 2>/dev/null; then
     echo "MLT ${MLT_STAMP} already installed in $PREFIX"
     exit 0
@@ -38,7 +46,7 @@ python3 "$SCRIPT_DIR/patch_mlt.py" "$SRC_DIR"
 BUILD_DIR="$WORK/mlt-build"
 rm -rf "$BUILD_DIR"
 
-export PKG_CONFIG_LIBDIR="$FFMPEG_PREFIX/lib/pkgconfig:$CRAFT_ROOT/lib/pkgconfig:$PREFIX/lib/pkgconfig"
+export PKG_CONFIG_LIBDIR="$FFMPEG_PREFIX/lib/pkgconfig:${SDL2_PREFIX:+$SDL2_PREFIX/lib/pkgconfig:}$CRAFT_ROOT/lib/pkgconfig:$PREFIX/lib/pkgconfig"
 export PKG_CONFIG_PATH="$PKG_CONFIG_LIBDIR"
 
 HOST_NDK_LIB="$NDK/toolchains/llvm/prebuilt/linux-x86_64/lib"
@@ -65,7 +73,8 @@ cmake -G Ninja -S "$SRC_DIR" -B "$BUILD_DIR" \
     -DCMAKE_INSTALL_PREFIX="$PREFIX" \
     -DCMAKE_IGNORE_PATH="$HOST_NDK_LIB;$HOST_NDK_LIB/clang" \
     "${EXTRA_XML_ARGS[@]}" \
-    -DCMAKE_PREFIX_PATH="$FFMPEG_PREFIX;$CRAFT_ROOT;$PREFIX" \
+    -DCMAKE_PREFIX_PATH="$FFMPEG_PREFIX;${SDL2_PREFIX:+$SDL2_PREFIX;}$CRAFT_ROOT;$PREFIX" \
+    "${SDL2_CMAKE_ARGS[@]}" \
     -DCMAKE_INCLUDE_PATH="$FFMPEG_PREFIX/include" \
     -DCMAKE_LIBRARY_PATH="$FFMPEG_PREFIX/lib" \
     -DFFMPEG_INCLUDE_DIRS="$FFMPEG_PREFIX/include" \
@@ -116,7 +125,7 @@ cmake -G Ninja -S "$SRC_DIR" -B "$BUILD_DIR" \
     -DMOD_RTAUDIO=OFF \
     -DMOD_RUBBERBAND=OFF \
     -DMOD_SDL1=OFF \
-    -DMOD_SDL2=OFF \
+    -DMOD_SDL2="$SDL2_ENABLED" \
     -DMOD_SOX=OFF \
     -DMOD_SPATIALAUDIO=OFF \
     -DMOD_VIDSTAB=OFF \

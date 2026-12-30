@@ -36,6 +36,8 @@ def patch_main_cpp(path: Path) -> None:
         include_anchor
         + """
 #ifdef Q_OS_ANDROID
+#include <QFile>
+#include <QIcon>
 #include <QJniEnvironment>
 #include <QSurfaceFormat>
 #include "plasma_android.h"
@@ -81,6 +83,30 @@ extern "C" {
     }
     qputenv("QT_QUICK_CONTROLS_STYLE", "Basic");
     qputenv("QT_ANDROID_DISABLE_ACCESSIBILITY", "1");
+    {
+        const QString iconsBase = QString::fromLocal8Bit(qgetenv("HOME")) + QStringLiteral("/icons");
+        const QString breezeDarkRcc = iconsBase + QStringLiteral("/breeze/breeze-icons-dark.rcc");
+        const QString breezeLightRcc = iconsBase + QStringLiteral("/breeze/breeze-icons.rcc");
+        const QString rccFile = QFile::exists(breezeDarkRcc) ? breezeDarkRcc : breezeLightRcc;
+        if (QFile::exists(rccFile)) {
+            const bool ok = QResource::registerResource(rccFile, QStringLiteral("/icons/breeze"));
+            if (!ok) {
+                QResource::registerResource(rccFile);
+            }
+            if (QFile::exists(breezeDarkRcc)) {
+                QResource::registerResource(breezeDarkRcc, QStringLiteral("/icons/breeze-dark"));
+            }
+            QStringList search = QIcon::themeSearchPaths();
+            if (!search.contains(QStringLiteral(":/icons"))) {
+                search.prepend(QStringLiteral(":/icons"));
+            }
+            if (!search.contains(iconsBase)) {
+                search.prepend(iconsBase);
+            }
+            QIcon::setThemeSearchPaths(search);
+            QIcon::setThemeName(QStringLiteral("breeze"));
+        }
+    }
 #else
     QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
     QCoreApplication::setAttribute(Qt::AA_UseDesktopOpenGL, true);

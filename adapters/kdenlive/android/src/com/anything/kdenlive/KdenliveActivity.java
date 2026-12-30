@@ -22,6 +22,7 @@ import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.libsdl.app.SDLAudioManager;
 import org.qtproject.qt.android.bindings.QtActivity;
 
 /**
@@ -41,6 +42,7 @@ public class KdenliveActivity extends QtActivity {
         try {
             extractAssetsIfNeeded();
             configureEnvironment();
+            initSdlAudio();
             logMediaCodecCapabilities();
         } catch (Throwable t) {
             Log.e(TAG, "Pre-init failed", t);
@@ -97,6 +99,7 @@ public class KdenliveActivity extends QtActivity {
         // Enable Android hardware video decoding by default via our patched MLT avformat producer.
         Os.setenv("MLT_AVFORMAT_HWACCEL", "mediacodec", false);
         Os.setenv("MLT_NO_VDPAU", "1", true);
+        Os.setenv("SDL_AUDIODRIVER", "aaudio", false);
         Os.setenv("QT_QUICK_CONTROLS_STYLE", "Basic", true);
         // Apply KDE Plasma 6 Breeze Dark palette to QtQuick Controls (Splash screen / QML dialogs).
         File qqcConf = new File(filesDir, "qtquickcontrols2.conf");
@@ -170,6 +173,18 @@ public class KdenliveActivity extends QtActivity {
                     getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode();
         } catch (Throwable ignored) {
             return "1";
+        }
+    }
+
+    private void initSdlAudio() {
+        try {
+            System.loadLibrary("SDL2");
+            SDLAudioManager.initialize();
+            SDLAudioManager.setContext(this);
+            SDLAudioManager.nativeSetupJNI();
+            Log.i(TAG, "Initialized SDL2 SDLAudioManager (AAudio/OpenSL ES)");
+        } catch (Throwable t) {
+            Log.w(TAG, "SDL2 audio init skipped: " + t.getMessage());
         }
     }
 
