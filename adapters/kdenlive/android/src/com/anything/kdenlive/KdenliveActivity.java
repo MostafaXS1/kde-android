@@ -3,6 +3,8 @@ package com.anything.kdenlive;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.AssetManager;
+import android.content.res.Configuration;
+import android.graphics.Rect;
 import android.media.MediaCodecInfo;
 import android.media.MediaCodecList;
 import android.net.Uri;
@@ -58,10 +60,25 @@ public class KdenliveActivity extends QtActivity {
 
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            getWindow().setAttributes(lp);
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            getWindow().setDecorFitsSystemWindows(false);
+        }
         applyImmersiveMode();
         // QtActivity resets window insets after surface creation; re-apply immersive mode once settled.
         getWindow().getDecorView().postDelayed(this::applyImmersiveMode, 800);
         getWindow().getDecorView().postDelayed(this::applyImmersiveMode, 2500);
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        applyImmersiveMode();
+        getWindow().getDecorView().postDelayed(this::applyImmersiveMode, 300);
     }
 
     @Override
@@ -116,25 +133,36 @@ public class KdenliveActivity extends QtActivity {
         Os.setenv("MLT_NO_VDPAU", "1", true);
         Os.setenv("SDL_AUDIODRIVER", "aaudio", false);
         Os.setenv("QT_QUICK_CONTROLS_STYLE", "Basic", true);
-        // Fit Kdenlive's desktop QML/Widgets layout onto high-DPI phone screens (e.g. 2400x1080 @ 400dpi,
-        // where raw logical height is only 432dp and clips Splash.qml's "Start Editing" button).
+        // Fit Kdenlive's full desktop layout (including timeline tracks) onto phone aspect ratios
+        // such as 20:9 (2400x1080 @ 400dpi, raw 960x432dp -> 1956x880dp logical).
         // Tablets with >= 720dp short edge keep native Qt scaling untouched.
         DisplayMetrics dm = getResources().getDisplayMetrics();
-        int shortPx = Math.min(dm.widthPixels, dm.heightPixels);
+        int widthPx = dm.widthPixels;
+        int heightPx = dm.heightPixels;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Rect bounds = getWindowManager().getCurrentWindowMetrics().getBounds();
+            if (bounds.width() > 0 && bounds.height() > 0) {
+                widthPx = bounds.width();
+                heightPx = bounds.height();
+            }
+        }
+        int shortPx = Math.min(widthPx, heightPx);
         float density = dm.density > 0f ? dm.density : 1f;
         float logicalShort = shortPx / density;
         if (logicalShort < 720f && density > 1.0f) {
-            float targetShortLogical = 760f;
+            float targetShortLogical = 880f;
             float factor = Math.max(1.0f, Math.min(density, shortPx / targetShortLogical));
             Os.setenv("QT_ENABLE_HIGHDPI_SCALING", "0", true);
             Os.setenv("QT_SCALE_FACTOR", String.format(Locale.US, "%.3f", factor), true);
             Os.setenv("QT_SCALE_FACTOR_ROUNDING_POLICY", "PassThrough", true);
             Os.setenv("QT_FONT_DPI", "96", true);
-            Log.i(TAG, "Compact phone scaling: " + dm.widthPixels + "x" + dm.heightPixels
+            Log.i(TAG, "Compact phone scaling: " + widthPx + "x" + heightPx
                     + " density=" + density + " (logicalShort=" + logicalShort
-                    + ") -> QT_SCALE_FACTOR=" + factor);
+                    + ") -> QT_SCALE_FACTOR=" + factor
+                    + " logical=" + Math.round(Math.max(widthPx, heightPx) / factor)
+                    + "x" + Math.round(shortPx / factor));
         } else {
-            Log.i(TAG, "Native scaling: " + dm.widthPixels + "x" + dm.heightPixels
+            Log.i(TAG, "Native scaling: " + widthPx + "x" + heightPx
                     + " density=" + density + " (logicalShort=" + logicalShort + ")");
         }
         // Apply KDE Plasma 6 Breeze Dark palette to QtQuick Controls (Splash screen / QML dialogs).

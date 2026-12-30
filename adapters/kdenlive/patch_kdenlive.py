@@ -532,7 +532,7 @@ def patch_clipcreationdialog_cpp(path: Path) -> None:
         clipFolder = QStandardPaths::writableLocation(QStandardPaths::MoviesLocation);
     }
 #ifdef Q_OS_ANDROID
-    if (!QFileInfo::exists(clipFolder) || clipFolder.startsWith(QLatin1String("/data/"))) {
+    if (!QFileInfo::exists(clipFolder) || clipFolder.startsWith(QLatin1String("/data/")) || clipFolder.contains(QLatin1String("/Android/data/"))) {
         for (const QString &cand : {QStringLiteral("/storage/emulated/0/Movies"),
                                     QStringLiteral("/storage/emulated/0/Download"),
                                     QStringLiteral("/storage/emulated/0/DCIM"),

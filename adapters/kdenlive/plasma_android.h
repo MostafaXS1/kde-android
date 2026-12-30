@@ -1081,6 +1081,14 @@ protected:
                 }
             }
         } else if (event->type() == QEvent::Show) {
+            if (auto *mw = qobject_cast<QMainWindow *>(w)) {
+                if (mw->isWindow() && !(mw->windowState() & Qt::WindowFullScreen)) {
+                    mw->setWindowState(mw->windowState() | Qt::WindowFullScreen);
+                    qInfo() << "PlasmaPopupWM setWindowFullScreen on" << mw->metaObject()->className()
+                            << "size=" << mw->size()
+                            << "screen=" << (QApplication::primaryScreen() ? QApplication::primaryScreen()->geometry() : QRect());
+                }
+            }
             maybeManage(w);
         }
 
