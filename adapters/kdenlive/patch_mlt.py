@@ -107,6 +107,28 @@ def patch_mlt_repository(path: Path) -> None:
     print("mlt mlt_repository.c: Android plugin filter patched")
 
 
+def patch_consumer_sdl2_audio(path: Path) -> None:
+    if not path.is_file():
+        print("mlt consumer_sdl2_audio.c: not present, skipping")
+        return
+    text = path.read_text(encoding="utf-8")
+    if "SDL_SetMainReady" in text:
+        print("mlt consumer_sdl2_audio.c: SDL_SetMainReady already patched")
+        return
+    anchor = """        pthread_mutex_lock(&mlt_sdl_mutex);
+        int ret = SDL_Init(SDL_INIT_AUDIO | SDL_INIT_NOPARACHUTE);"""
+    if anchor not in text:
+        raise SystemExit("ERROR: MLT consumer_sdl2_audio.c SDL_Init anchor not found")
+    replacement = """        pthread_mutex_lock(&mlt_sdl_mutex);
+#ifdef __ANDROID__
+        // Kdenlive runs under QtActivity rather than SDLActivity; mark SDL main ready.
+        SDL_SetMainReady();
+#endif
+        int ret = SDL_Init(SDL_INIT_AUDIO | SDL_INIT_NOPARACHUTE);"""
+    path.write_text(text.replace(anchor, replacement, 1), encoding="utf-8")
+    print("mlt consumer_sdl2_audio.c: SDL_SetMainReady patched for Android")
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         print("Usage: patch_mlt.py <mlt-source-dir>", file=sys.stderr)
@@ -114,6 +136,7 @@ def main() -> int:
     root = Path(sys.argv[1])
     patch_producer_avformat(root / "src/modules/avformat/producer_avformat.c")
     patch_mlt_repository(root / "src/framework/mlt_repository.c")
+    patch_consumer_sdl2_audio(root / "src/modules/sdl2/consumer_sdl2_audio.c")
     return 0
 
 
