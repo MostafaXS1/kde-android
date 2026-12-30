@@ -442,8 +442,9 @@ cmake --build "$KDENLIVE_BUILD" --target kdenlive_make_apk || \
         exit 1
     }
 
-APK_FOUND="$(find "$KDENLIVE_BUILD" -name '*release*.apk' -o -name '*-unsigned.apk' -o -name '*.apk' | head -n 1 || true)"
+APK_FOUND="$(find "$KDENLIVE_BUILD" -name '*-release-unsigned.apk' -o -name 'kdenlive.apk' -o -name '*-release.apk' -o -name '*.apk' | head -n 1 || true)"
 [[ -n "$APK_FOUND" && -f "$APK_FOUND" ]] || { echo "ERROR: No APK produced by Qt/Gradle build" >&2; exit 1; }
+echo "Packaging APK source: $APK_FOUND"
 
 # Align & v1/v2/v3 sign using SDK build-tools
 BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
@@ -463,18 +464,48 @@ SIGNED="$OUT_DIR/kdenlive-arm64-v8a.apk"
 "$BUILD_TOOLS/apksigner" verify --verbose --min-sdk-version 24 "$SIGNED"
 "$BUILD_TOOLS/aapt2" dump badging "$SIGNED" | head -n 30
 echo "=== APK bundled native/MLT verification ==="
-unzip -l "$SIGNED" | grep -E "libkdenlive|lib_mltplugin_|libmelt\.so|libavcodec\.so|libkddockwidgets|libxml2|assets/mlt-7/profiles/hdv_1080_25p" | head -n 80 || true
-echo "=== Verify bundled libavcodec.so contains MediaCodec hw codecs ==="
+unzip -l "$SIGNED" | grep -E "libkdenlive|lib_mltplugin_|libmelt\.so|libavcodec\.so|libkddockwidgets|libxml2|libomp\.so|assets/mlt-7/profiles/hdv_1080_25p" | head -n 100 || true
+echo "=== Verify MediaCodec HW codecs & full DT_NEEDED closure inside APK ==="
 VERIFY_DIR="$WORK_DIR/apk-verify"
 rm -rf "$VERIFY_DIR" && mkdir -p "$VERIFY_DIR"
-unzip -q -o "$SIGNED" "lib/arm64-v8a/libavcodec.so" -d "$VERIFY_DIR"
-python3 - "$VERIFY_DIR/lib/arm64-v8a/libavcodec.so" <<'PY'
+unzip -q -o "$SIGNED" "lib/arm64-v8a/*.so" -d "$VERIFY_DIR"
+python3 - "$READELF" "$VERIFY_DIR/lib/arm64-v8a" <<'PY'
 from pathlib import Path
-import re, sys
-data = Path(sys.argv[1]).read_bytes()
+import re, subprocess, sys
+
+readelf, libdir = sys.argv[1], Path(sys.argv[2])
+avcodec = libdir / "libavcodec.so"
+data = avcodec.read_bytes()
 hits = sorted(set(m.decode() for m in re.findall(rb"(?:h264|hevc|vp8|vp9|av1)_mediacodec", data)))
 if not hits:
     raise SystemExit("ERROR: Bundled libavcodec.so does NOT contain MediaCodec HW codecs!")
 print("PASS: Bundled libavcodec.so exposes MediaCodec HW codecs:", ", ".join(hits))
+
+SYS = {
+    "libc.so", "libm.so", "libdl.so", "liblog.so", "libandroid.so",
+    "libEGL.so", "libGLESv1_CM.so", "libGLESv2.so", "libGLESv3.so",
+    "libOpenSLES.so", "libmediandk.so", "libaaudio.so", "libvulkan.so",
+    "libz.so", "libjnigraphics.so", "libnativewindow.so", "libcamera2ndk.so",
+    "libOpenMAXAL.so", "libstdc++.so",
+}
+present = {f.name for f in libdir.glob("*.so")}
+missing = {}
+for so in sorted(libdir.glob("*.so")):
+    try:
+        out = subprocess.check_output([readelf, "-d", str(so)], text=True, stderr=subprocess.DEVNULL)
+    except Exception:
+        continue
+    for dep in re.findall(r"Shared library: \[([^\]]+)\]", out):
+        if dep not in SYS and dep not in present:
+            missing.setdefault(dep, []).append(so.name)
+if missing:
+    print("WARNING: unresolved DT_NEEDED inside APK:")
+    for dep, refs in sorted(missing.items()):
+        print(f"  {dep} <- {', '.join(refs[:5])}")
+    for critical in ("libavdevice.so", "libpostproc.so", "libxml2_arm64-v8a.so", "libomp.so"):
+        if critical in missing:
+            raise SystemExit(f"ERROR: critical missing DT_NEEDED in APK: {critical}")
+else:
+    print(f"PASS: 100% DT_NEEDED closure verified across {len(present)} bundled arm64-v8a .so files!")
 PY
 echo "SUCCESS: $SIGNED ($(du -h "$SIGNED" | cut -f1))"

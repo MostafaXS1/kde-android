@@ -13,8 +13,9 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 MLT_VERSION="${MLT_VERSION:-7.42.0}"
 MLT_URL="https://github.com/mltframework/mlt/archive/refs/tags/v${MLT_VERSION}.tar.gz"
 
-if [[ -f "$PREFIX/lib/cmake/Mlt7/Mlt7Config.cmake" ]] && grep -q "$MLT_VERSION" "$PREFIX/.kdenlive-mlt-stamp" 2>/dev/null; then
-    echo "MLT ${MLT_VERSION} already installed in $PREFIX"
+MLT_STAMP="mlt-${MLT_VERSION}-mediacodec-noavdev"
+if [[ -f "$PREFIX/lib/cmake/Mlt7/Mlt7Config.cmake" ]] && grep -q "$MLT_STAMP" "$PREFIX/.kdenlive-mlt-stamp" 2>/dev/null; then
+    echo "MLT ${MLT_STAMP} already installed in $PREFIX"
     exit 0
 fi
 
@@ -67,6 +68,8 @@ cmake -G Ninja -S "$SRC_DIR" -B "$BUILD_DIR" \
     -DCMAKE_PREFIX_PATH="$FFMPEG_PREFIX;$CRAFT_ROOT;$PREFIX" \
     -DCMAKE_INCLUDE_PATH="$FFMPEG_PREFIX/include" \
     -DCMAKE_LIBRARY_PATH="$FFMPEG_PREFIX/lib" \
+    -DFFMPEG_INCLUDE_DIRS="$FFMPEG_PREFIX/include" \
+    -DFFMPEG_LIBRARIES="$FFMPEG_PREFIX/lib/libavformat.so;$FFMPEG_PREFIX/lib/libavcodec.so;$FFMPEG_PREFIX/lib/libswresample.so;$FFMPEG_PREFIX/lib/libavutil.so;$FFMPEG_PREFIX/lib/libavfilter.so;$FFMPEG_PREFIX/lib/libswscale.so" \
     -DAVCODEC_INCLUDE_DIRS="$FFMPEG_PREFIX/include" \
     -DAVCODEC_LIBRARIES="$FFMPEG_PREFIX/lib/libavcodec.so" \
     -DAVFILTER_INCLUDE_DIRS="$FFMPEG_PREFIX/include" \
@@ -139,5 +142,5 @@ done
 
 cmake --build "$BUILD_DIR" --parallel "$JOBS"
 cmake --install "$BUILD_DIR"
-echo "mlt-${MLT_VERSION}-mediacodec" > "$PREFIX/.kdenlive-mlt-stamp"
-echo "Installed MLT ${MLT_VERSION} into $PREFIX"
+echo "$MLT_STAMP" > "$PREFIX/.kdenlive-mlt-stamp"
+echo "Installed ${MLT_STAMP} into $PREFIX"

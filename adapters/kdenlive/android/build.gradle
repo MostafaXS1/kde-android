@@ -132,9 +132,8 @@ android {
     buildTypes {
         release {
             minifyEnabled false
-            if (signingConfigs.release.storeFile != null) {
-                signingConfig = signingConfigs.release
-            }
+            // Signing is performed explicitly with zipalign + apksigner (v1/v2/v3)
+            // after androiddeployqt finishes so Qt finds *-release-unsigned.apk cleanly.
         }
         debug {
             applicationIdSuffix ".debug"
