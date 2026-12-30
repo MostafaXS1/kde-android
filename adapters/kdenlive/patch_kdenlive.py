@@ -78,14 +78,27 @@ extern "C" {
     if (!qEnvironmentVariableIsSet("MLT_AVFORMAT_HWACCEL")) {
         qputenv("MLT_AVFORMAT_HWACCEL", "mediacodec");
     }
+    qputenv("QT_QUICK_CONTROLS_STYLE", "Basic");
     qputenv("QT_ANDROID_DISABLE_ACCESSIBILITY", "1");
 #else
     QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
     QCoreApplication::setAttribute(Qt::AA_UseDesktopOpenGL, true);
 #endif"""
+    style_anchor = '        QQuickStyle::setStyle(QStringLiteral("org.kde.desktop"));'
+    if style_anchor in text:
+        text = text.replace(
+            style_anchor,
+            """#ifdef Q_OS_ANDROID
+        QQuickStyle::setStyle(QStringLiteral("Basic"));
+#else
+        QQuickStyle::setStyle(QStringLiteral("org.kde.desktop"));
+#endif""",
+            1,
+        )
+
     text = text.replace(gl_anchor, gl_replacement, 1)
     path.write_text(text, encoding="utf-8")
-    print("kdenlive src/main.cpp: OpenGL ES 3.0 + MediaCodec JVM bridge patched")
+    print("kdenlive src/main.cpp: OpenGL ES 3.0 + MediaCodec JVM bridge + Basic QML style patched")
 
 
 def patch_opengl_video_widget(path: Path) -> None:
@@ -338,6 +351,30 @@ endif()""",
         print("kdenlive src/CMakeLists.txt: all_qmllint already guarded")
 
 
+def patch_splash_cpp(path: Path) -> None:
+    text = path.read_text(encoding="utf-8")
+    if "KDENLIVE_ANDROID_SPLASH_GUARD" in text:
+        print("kdenlive src/dialogs/splash.cpp: already patched")
+        return
+
+    anchor = """    m_rootObject = m_engine->rootObjects().at(0);
+    if (showWelcome) {"""
+    if anchor not in text:
+        print("warning: splash.cpp rootObjects().at(0) anchor not found; skipping guard")
+        return
+
+    replacement = """    // KDENLIVE_ANDROID_SPLASH_GUARD
+    if (m_engine->rootObjects().isEmpty()) {
+        qCritical() << "Splash QML failed to load; continuing without crash";
+        return;
+    }
+    m_rootObject = m_engine->rootObjects().at(0);
+    if (showWelcome) {"""
+    text = text.replace(anchor, replacement, 1)
+    path.write_text(text, encoding="utf-8")
+    print("kdenlive src/dialogs/splash.cpp: empty rootObjects() guard patched")
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         print("Usage: patch_kdenlive.py <kdenlive-source-dir>", file=sys.stderr)
@@ -347,6 +384,7 @@ def main() -> int:
     patch_opengl_video_widget(root / "src/monitor/openglvideowidget.cpp")
     patch_mlt_connection(root / "src/mltconnection.cpp")
     patch_src_cmake(root / "src/CMakeLists.txt")
+    patch_splash_cpp(root / "src/dialogs/splash.cpp")
     return 0
 
 

@@ -423,8 +423,46 @@ if missing:
     print(f"WARNING: unresolved DT_NEEDED libs (check if androiddeployqt provides): {', '.join(sorted(missing))}")
 PY
 
+# Bundle KDE QML import modules (such as org.kde.ki18n) into assets/qml and check paths
+echo "=== Bundling KDE QML modules ==="
+find "$CRAFT_ROOT" "$KF6_EXTRA_PREFIX" -maxdepth 5 -path '*org/kde/ki18n*' 2>/dev/null | head -n 20 || true
+mkdir -p "$KDENLIVE_SRC/android-kdenlive/assets/qml/org/kde"
+for qroot in "$CRAFT_ROOT/qml/org/kde" "$KF6_EXTRA_PREFIX/qml/org/kde" "$CRAFT_ROOT/lib/qml/org/kde" "$KF6_EXTRA_PREFIX/lib/qml/org/kde"; do
+    if [[ -d "$qroot" ]]; then
+        cp -a "$qroot/." "$KDENLIVE_SRC/android-kdenlive/assets/qml/org/kde/"
+    fi
+done
+# Also ensure any QML module plugin .so files found under qml/org/kde are copied to libs/arm64-v8a
+find "$KDENLIVE_SRC/android-kdenlive/assets/qml/org/kde" -name '*.so' -exec cp -f {} "$KDENLIVE_SRC/android-kdenlive/libs/arm64-v8a/" \; 2>/dev/null || true
+
+# Strip debug sections (keeping symbol tables for readable crash backtraces) to shrink APK from ~195MB to ~60MB
+LLVM_STRIP="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+if [[ -x "$LLVM_STRIP" ]]; then
+    echo "=== Stripping DWARF debug info (keeping symbols) from native libs ==="
+    for f in "$KDENLIVE_BUILD"/lib/*kdenlive_arm64-v8a.so "$KDENLIVE_INSTALL"/bin/*kdenlive_arm64-v8a.so "$KDENLIVE_SRC/android-kdenlive/libs/arm64-v8a/"*.so; do
+        [[ -f "$f" ]] && "$LLVM_STRIP" --strip-debug "$f" || true
+    done
+fi
+
 echo "=== Package APK via Qt androiddeployqt / Gradle ==="
 cmake --build "$KDENLIVE_BUILD" --target kdenlive_prepare_apk_dir
+# Ensure androiddeployqt's qmlimportscanner searches Craft + KF6 extra QML directories (org.kde.ki18n, etc.)
+DEPLOY_JSON="$KDENLIVE_BUILD/src/android-kdenlive-deployment-settings.json"
+if [[ -f "$DEPLOY_JSON" ]]; then
+    python3 - "$DEPLOY_JSON" "$CRAFT_ROOT/qml" "$KF6_EXTRA_PREFIX/qml" "$CRAFT_ROOT/lib/qml" "$KF6_EXTRA_PREFIX/lib/qml" <<'PY'
+from pathlib import Path
+import json, sys
+p = Path(sys.argv[1])
+data = json.loads(p.read_text(encoding="utf-8"))
+cur = [x for x in data.get("qml-import-paths", "").split(",") if x]
+for d in sys.argv[2:]:
+    if Path(d).is_dir() and d not in cur:
+        cur.append(d)
+data["qml-import-paths"] = ",".join(cur)
+p.write_text(json.dumps(data, indent=3), encoding="utf-8")
+print("Updated qml-import-paths:", data["qml-import-paths"])
+PY
+fi
 if [[ ! -f "$KDENLIVE_BUILD/src/android-build/libs/arm64-v8a/libkdenlive_arm64-v8a.so" ]]; then
     FOUND_BIN="$(find "$KDENLIVE_BUILD" "$KDENLIVE_INSTALL" -name '*kdenlive_arm64-v8a.so' | head -n 1 || true)"
     if [[ -n "$FOUND_BIN" ]]; then
@@ -508,4 +546,6 @@ if missing:
 else:
     print(f"PASS: 100% DT_NEEDED closure verified across {len(present)} bundled arm64-v8a .so files!")
 PY
+echo "=== APK QML org.kde.ki18n verification ==="
+unzip -l "$SIGNED" | grep -iE "ki18n|qml/org/kde" | head -n 30 || true
 echo "SUCCESS: $SIGNED ($(du -h "$SIGNED" | cut -f1))"

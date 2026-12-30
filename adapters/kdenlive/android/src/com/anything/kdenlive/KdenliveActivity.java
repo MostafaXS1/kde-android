@@ -34,7 +34,7 @@ public class KdenliveActivity extends QtActivity {
     private static final String TAG = "KdenliveAndroid";
     private static final String PREFS = "kdenlive_assets";
     private static final String KEY_ASSETS_VERSION = "extracted_version";
-    private static final String[] ASSET_ROOTS = {"mlt-7", "kdenlive", "etc", "kxmlgui5", "icons"};
+    private static final String[] ASSET_ROOTS = {"mlt-7", "kdenlive", "etc", "kxmlgui5", "icons", "qml"};
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -97,6 +97,12 @@ public class KdenliveActivity extends QtActivity {
         // Enable Android hardware video decoding by default via our patched MLT avformat producer.
         Os.setenv("MLT_AVFORMAT_HWACCEL", "mediacodec", false);
         Os.setenv("MLT_NO_VDPAU", "1", true);
+        Os.setenv("QT_QUICK_CONTROLS_STYLE", "Basic", true);
+        File qmlDir = new File(filesDir, "qml");
+        if (qmlDir.isDirectory()) {
+            Os.setenv("QML2_IMPORT_PATH", qmlDir.getAbsolutePath(), true);
+            Os.setenv("QML_IMPORT_PATH", qmlDir.getAbsolutePath(), true);
+        }
 
         // Ensure fontconfig points at extracted config when present.
         File fontsConf = new File(filesDir, "etc/fonts/fonts.conf");
