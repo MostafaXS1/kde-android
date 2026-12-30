@@ -19,6 +19,7 @@
 #include <QDebug>
 #include <QDialog>
 #include <QDir>
+#include <QDrag>
 #include <QEvent>
 #include <QFile>
 #include <QFileDialog>
@@ -1149,14 +1150,15 @@ private:
 
         int w = minW;
         int h = minH;
-        if (m_isFileDialog) {
-            // Spacious tablet layout for KFileWidget / QFileDialog browsing.
+        const bool isSpacious = m_isFileDialog || (m_content && m_content->inherits("RenderWidget"));
+        if (isSpacious) {
+            // Spacious tablet/phone layout for file dialogs and the Rendering dialog.
             w = qBound(minW, int(bounds.width() * 0.88), maxW);
             h = qBound(minH, int(bounds.height() * 0.86), maxH);
         } else {
             QSize hint = m_content ? m_content->sizeHint() : QSize(640, 420);
-            if (hint.width() < 120 || hint.height() < 80) {
-                hint = QSize(640, 420);
+            if (hint.width() < 260 || hint.height() < 80) {
+                hint = QSize(qMax(520, hint.width()), qMax(360, hint.height()));
             }
             if (m_content && m_content->width() > hint.width() && m_content->width() < bounds.width()) {
                 hint.setWidth(m_content->width());
@@ -1253,8 +1255,26 @@ public:
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override
     {
-        // Cancel hold-to-right-click on multi-touch gestures or app deactivation.
-        if (event->type() == QEvent::ApplicationDeactivate) {
+        // Cancel hold-to-right-click on drag-and-drop, multi-touch gestures, or deactivation.
+        // Firing QMenu::exec() while QAndroidPlatformDrag holds Qt6's deadlock protector causes SIGABRT.
+        if (event->type() == QEvent::ApplicationDeactivate
+            || event->type() == QEvent::WindowDeactivate
+            || event->type() == QEvent::UngrabMouse) {
+            m_inDrag = false;
+            cancelLongPress();
+            return QObject::eventFilter(watched, event);
+        }
+        if (event->type() == QEvent::DragEnter || event->type() == QEvent::DragMove) {
+            m_inDrag = true;
+            cancelLongPress();
+            return QObject::eventFilter(watched, event);
+        }
+        if (event->type() == QEvent::Drop) {
+            m_inDrag = false;
+            cancelLongPress();
+            return QObject::eventFilter(watched, event);
+        }
+        if (event->type() == QEvent::DragLeave) {
             cancelLongPress();
             return QObject::eventFilter(watched, event);
         }
@@ -1273,7 +1293,7 @@ protected:
         // Hold-to-right-click: fires immediately once hold_ms elapses WITHOUT waiting for finger lift.
         if (event->type() == QEvent::MouseButtonPress) {
             auto *me = static_cast<QMouseEvent *>(event);
-            if (me->button() == Qt::LeftButton && !QApplication::activePopupWidget()
+            if (me->button() == Qt::LeftButton && !m_inDrag && !QApplication::activePopupWidget()
                 && !qobject_cast<QLineEdit *>(w)) {
                 m_lpTarget = w;
                 m_lpLocalPos = me->position();
@@ -1293,7 +1313,7 @@ protected:
             }
             if (m_lpActive && !m_lpFired) {
                 const qreal dist = (me->globalPosition() - m_lpStartGlobal).manhattanLength();
-                const qreal slop = qMax(qreal(14.0), qreal(QApplication::startDragDistance()) * 1.5);
+                const qreal slop = qMax(qreal(8.0), qreal(QApplication::startDragDistance()) * 0.9);
                 if (dist > slop) {
                     cancelLongPress();
                 } else {
@@ -1303,6 +1323,7 @@ protected:
             }
         } else if (event->type() == QEvent::MouseButtonRelease) {
             auto *me = static_cast<QMouseEvent *>(event);
+            m_inDrag = false;
             if (m_lpFired && me->button() == Qt::LeftButton) {
                 m_lpFired = false;
                 m_lpActive = false;
@@ -1530,7 +1551,18 @@ private:
 
     void fireLongPressRightClick()
     {
-        if (!m_lpActive || m_lpFired) {
+        if (!m_lpActive || m_lpFired || m_inDrag) {
+            return;
+        }
+        // Never open a QMenu popup while any QDrag is alive on Android (Qt6 deadlock protector SIGABRT).
+        for (QWidget *tlw : QApplication::topLevelWidgets()) {
+            if (tlw && tlw->findChild<QDrag *>()) {
+                cancelLongPress();
+                return;
+            }
+        }
+        if (!(QApplication::mouseButtons() & Qt::LeftButton)) {
+            cancelLongPress();
             return;
         }
         m_lpActive = false;
@@ -1583,6 +1615,7 @@ private:
     QPointF m_lpStartGlobal;
     bool m_lpActive = false;
     bool m_lpFired = false;
+    bool m_inDrag = false;
 };
 
 inline void setupPlasmaAndPopupWM(QApplication &app)

@@ -485,7 +485,7 @@ fi
 ls -la "$KDENLIVE_SRC/android-kdenlive/assets/icons" 2>/dev/null || true
 
 # Strip DWARF debug info (keeping symbol tables for readable crash backtraces) from ALL native libs
-LLVM_STRIP="$(find "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt" -name llvm-strip -type f 2>/dev/null | head -n 1 || true)"
+LLVM_STRIP="$(find "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt" -name llvm-strip \( -type f -o -type l \) 2>/dev/null | head -n 1 || true)"
 strip_so_dir() {
     local d="$1"
     [[ -d "$d" && -n "$LLVM_STRIP" && -x "$LLVM_STRIP" ]] || return 0
@@ -533,6 +533,17 @@ if [[ ! -f "$KDENLIVE_BUILD/src/android-build/libs/arm64-v8a/libkdenlive_arm64-v
     fi
 fi
 strip_so_dir "$KDENLIVE_BUILD/src/android-build/libs/arm64-v8a"
+# Copy any missing Craft libs referenced by androiddeployqt-deployed QML plugin .so files
+for extra_lib in libKF6ConfigQml_arm64-v8a.so libKF6I18nLocaleData_arm64-v8a.so; do
+    if [[ ! -f "$KDENLIVE_BUILD/src/android-build/libs/arm64-v8a/$extra_lib" && -f "$CRAFT_ROOT/lib/$extra_lib" ]]; then
+        cp -f "$CRAFT_ROOT/lib/$extra_lib" "$KDENLIVE_BUILD/src/android-build/libs/arm64-v8a/$extra_lib"
+        if [[ -n "$LLVM_STRIP" && -x "$LLVM_STRIP" ]]; then
+            chmod u+w "$KDENLIVE_BUILD/src/android-build/libs/arm64-v8a/$extra_lib" 2>/dev/null || true
+            "$LLVM_STRIP" --strip-debug "$KDENLIVE_BUILD/src/android-build/libs/arm64-v8a/$extra_lib" || true
+        fi
+        echo "Bundled missing QML plugin dep: $extra_lib"
+    fi
+done
 cmake --build "$KDENLIVE_BUILD" --target kdenlive_make_apk || \
     cmake --build "$KDENLIVE_BUILD" --target apk || {
         echo "=== Deployment settings ===" >&2
