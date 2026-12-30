@@ -1037,6 +1037,11 @@ protected:
                     }
                 }
             }
+        } else if (event->type() == QEvent::Shortcut) {
+            PlasmaWindowFrame *top = activeTopFrame();
+            if (top && !QApplication::activePopupWidget() && w != top && !top->isAncestorOf(w)) {
+                return true;
+            }
         } else if (event->type() == QEvent::ShortcutOverride) {
             auto *ke = static_cast<QKeyEvent *>(event);
             if ((ke->key() == Qt::Key_Escape || ke->key() == Qt::Key_Back) && !QApplication::activePopupWidget()) {

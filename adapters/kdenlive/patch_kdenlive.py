@@ -508,18 +508,26 @@ def patch_wizard_cpp(path: Path) -> None:
 
 def patch_clipcreationdialog_cpp(path: Path) -> None:
     text = path.read_text(encoding="utf-8")
-    if "KDENLIVE_ANDROID_ADD_CLIP_DIALOG" in text:
+    if "KDENLIVE_ANDROID_QFILEDIALOG" in text:
         print("kdenlive src/dialogs/clipcreationdialog.cpp: already patched")
         return
+
+    inc_anchor = "#include <QDialog>"
+    if inc_anchor in text and "#include <QFileDialog>" not in text:
+        text = text.replace(inc_anchor, "#include <QDialog>\n#include <QFileDialog>", 1)
 
     folder_anchor = """    QString clipFolder = KRecentDirs::dir(QStringLiteral(":KdenliveClipFolder"));
     if (!QFileInfo::exists(clipFolder)) {
         clipFolder = QStandardPaths::writableLocation(QStandardPaths::MoviesLocation);
     }"""
-    if folder_anchor in text:
-        text = text.replace(
-            folder_anchor,
-            """    QString clipFolder = KRecentDirs::dir(QStringLiteral(":KdenliveClipFolder"));
+    start_anchor = """    QScopedPointer<QDialog> dlg(new QDialog(static_cast<QWidget *>(doc->parent())));"""
+    end_anchor = """    qDebug() << "/////////// found list" << list;"""
+
+    if folder_anchor not in text or start_anchor not in text or end_anchor not in text:
+        print("warning: clipcreationdialog.cpp anchors not found; skipping")
+        return
+
+    folder_replacement = """    QString clipFolder = KRecentDirs::dir(QStringLiteral(":KdenliveClipFolder"));
     if (!QFileInfo::exists(clipFolder)) {
         clipFolder = QStandardPaths::writableLocation(QStandardPaths::MoviesLocation);
     }
@@ -535,36 +543,58 @@ def patch_clipcreationdialog_cpp(path: Path) -> None:
             }
         }
     }
-#endif""",
-            1,
-        )
-
-    anchor = """    dlg->winId(); // Make sure window gets created before getting the handle
-    QWindow *handle = dlg->windowHandle();
-    if ((handle != nullptr) && conf->hasGroup("FileDialogSize")) {
-        KWindowConfig::restoreWindowSize(handle, conf->group("FileDialogSize"));
-        dlg->resize(handle->size());
-    }"""
-    if anchor not in text:
-        print("warning: clipcreationdialog.cpp winId/handle anchor not found; skipping")
-        return
-
-    replacement = """#ifdef Q_OS_ANDROID
-    // KDENLIVE_ANDROID_ADD_CLIP_DIALOG: give the dialog a clear title and avoid creating a
-    // premature native Android QWindow before PlasmaPopupWM embeds it inside PlasmaWindowFrame.
-    dlg->setWindowTitle(i18n("Add Clip"));
-    QPointer<QWindow> handle;
-#else
-    dlg->winId(); // Make sure window gets created before getting the handle
-    QWindow *handle = dlg->windowHandle();
-    if ((handle != nullptr) && conf->hasGroup("FileDialogSize")) {
-        KWindowConfig::restoreWindowSize(handle, conf->group("FileDialogSize"));
-        dlg->resize(handle->size());
-    }
 #endif"""
-    text = text.replace(anchor, replacement, 1)
+    text = text.replace(folder_anchor, folder_replacement, 1)
+
+    s_idx = text.index(start_anchor)
+    e_idx = text.index(end_anchor, s_idx)
+    orig_block = text[s_idx:e_idx]
+
+    android_block = """    KSharedConfig::Ptr conf = KSharedConfig::openConfig();
+    QPointer<QWindow> handle;
+#ifdef Q_OS_ANDROID
+    // KDENLIVE_ANDROID_QFILEDIALOG: KFileWidget requires an out-of-process kioworker/kio_file
+    // helper that is not bundled on Android, leaving folder listings empty and failing stat().
+    // Use Qt's in-process QFileDialog (QFileSystemModel) inside PlasmaWindowFrame instead.
+    QFileDialog fileDlg(static_cast<QWidget *>(doc->parent()), i18n("Add Clip"), clipFolder);
+    fileDlg.setOption(QFileDialog::DontUseNativeDialog, true);
+    fileDlg.setOption(QFileDialog::ReadOnly, true);
+    fileDlg.setFileMode(QFileDialog::ExistingFiles);
+    fileDlg.setNameFilter(i18n(
+        "Media files (*.mp4 *.mkv *.mov *.webm *.avi *.m4v *.ts *.mts *.mpg *.mpeg *.3gp "
+        "*.mp3 *.wav *.aac *.flac *.ogg *.m4a *.opus "
+        "*.png *.jpg *.jpeg *.webp *.bmp *.gif *.svg);;All files (*)"));
+    QList<QUrl> sidebarUrls;
+    for (const QString &cand : {QStringLiteral("/storage/emulated/0/Movies"),
+                                QStringLiteral("/storage/emulated/0/Download"),
+                                QStringLiteral("/storage/emulated/0/DCIM"),
+                                QStringLiteral("/storage/emulated/0/Music"),
+                                QStringLiteral("/storage/emulated/0/Pictures"),
+                                QStringLiteral("/storage/emulated/0")}) {
+        if (QDir(cand).exists()) {
+            sidebarUrls.append(QUrl::fromLocalFile(cand));
+        }
+    }
+    if (!sidebarUrls.isEmpty()) {
+        fileDlg.setSidebarUrls(sidebarUrls);
+    }
+    fileDlg.resize(1100, 680);
+    if (fileDlg.exec() == QDialog::Accepted) {
+        KdenliveSettings::setAutoimagesequence(b->isChecked());
+        KdenliveSettings::setIgnoresubdirstructure(bf->isChecked());
+        list = fileDlg.selectedUrls();
+        if (!list.isEmpty()) {
+            KRecentDirs::add(QStringLiteral(":KdenliveClipFolder"),
+                             list.constFirst().adjusted(QUrl::RemoveFilename).toLocalFile());
+        }
+    }
+    delete f;
+#else
+""" + orig_block.replace("    KSharedConfig::Ptr conf = KSharedConfig::openConfig();\n", "").replace("    QWindow *handle = dlg->windowHandle();", "    handle = dlg->windowHandle();") + """#endif
+"""
+    text = text[:s_idx] + android_block + text[e_idx:]
     path.write_text(text, encoding="utf-8")
-    print("kdenlive src/dialogs/clipcreationdialog.cpp: Android Add Clip dialog patched")
+    print("kdenlive src/dialogs/clipcreationdialog.cpp: Android QFileDialog (DontUseNativeDialog) patched")
 
 
 def main() -> int:

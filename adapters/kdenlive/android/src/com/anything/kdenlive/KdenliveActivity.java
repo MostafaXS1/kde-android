@@ -14,6 +14,7 @@ import android.util.Log;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
+import android.view.WindowManager;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -56,10 +57,18 @@ public class KdenliveActivity extends QtActivity {
         }
 
         super.onCreate(savedInstanceState);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
         applyImmersiveMode();
         // QtActivity resets window insets after surface creation; re-apply immersive mode once settled.
         getWindow().getDecorView().postDelayed(this::applyImmersiveMode, 800);
         getWindow().getDecorView().postDelayed(this::applyImmersiveMode, 2500);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        applyImmersiveMode();
+        getWindow().getDecorView().postDelayed(this::applyImmersiveMode, 500);
     }
 
     @Override
