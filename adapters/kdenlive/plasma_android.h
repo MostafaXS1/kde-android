@@ -11,19 +11,25 @@
 //      in draggable, resizable Plasma-styled window frames with titlebar, maximize/restore, close,
 //      z-order raising, modal dimming backdrop, and Escape/Back closing.
 
+#include <QAction>
 #include <QApplication>
+#include <QCheckBox>
 #include <QColor>
+#include <QContextMenuEvent>
 #include <QDebug>
 #include <QDialog>
 #include <QDir>
 #include <QEvent>
+#include <QFile>
 #include <QFileDialog>
 #include <QFont>
 #include <QHash>
 #include <QHBoxLayout>
 #include <QIcon>
+#include <QIntValidator>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QLineEdit>
 #include <QList>
 #include <QMainWindow>
 #include <QMouseEvent>
@@ -38,11 +44,201 @@
 #include <QStandardPaths>
 #include <QStyleFactory>
 #include <QTimer>
+#include <QToolBar>
+#include <QTouchEvent>
 #include <QVBoxLayout>
 #include <QWheelEvent>
 #include <QWidget>
+#ifdef Q_OS_ANDROID
+#include <QJniObject>
+#endif
 
 namespace kdenlive_android {
+
+inline constexpr int kDefaultLongPressMs = 500;
+inline constexpr int kMinLongPressMs = 135;
+inline constexpr int kMaxLongPressMs = 4000;
+
+inline QString longPressFilePath()
+{
+    QString base = QString::fromLocal8Bit(qgetenv("HOME"));
+    if (base.isEmpty()) {
+        base = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    }
+    return base.isEmpty() ? QString() : (base + QStringLiteral("/long_press_ms.txt"));
+}
+
+inline bool getImmersiveEnabled()
+{
+#ifdef Q_OS_ANDROID
+    return QJniObject::callStaticMethod<jboolean>(
+        "com/anything/kdenlive/KdenliveActivity", "isImmersiveEnabled", "()Z");
+#else
+    return true;
+#endif
+}
+
+inline void setImmersiveEnabled(bool enabled, QWidget *mainWin = nullptr)
+{
+#ifdef Q_OS_ANDROID
+    QJniObject::callStaticMethod<void>(
+        "com/anything/kdenlive/KdenliveActivity", "setImmersiveEnabled", "(Z)V", jboolean(enabled));
+#endif
+    if (mainWin && mainWin->isWindow()) {
+        const Qt::WindowStates st = mainWin->windowState();
+        if (enabled) {
+            mainWin->setWindowState(st | Qt::WindowFullScreen);
+        } else {
+            mainWin->setWindowState((st & ~Qt::WindowFullScreen) | Qt::WindowMaximized);
+        }
+    }
+}
+
+inline int getLongPressMs()
+{
+#ifdef Q_OS_ANDROID
+    const int v = QJniObject::callStaticMethod<jint>(
+        "com/anything/kdenlive/KdenliveActivity", "getLongPressMs", "()I");
+    return qBound(kMinLongPressMs, v, kMaxLongPressMs);
+#else
+    QFile f(longPressFilePath());
+    if (f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        bool ok = false;
+        const int v = QString::fromUtf8(f.readAll()).trimmed().toInt(&ok);
+        if (ok) {
+            return qBound(kMinLongPressMs, v, kMaxLongPressMs);
+        }
+    }
+    return kDefaultLongPressMs;
+#endif
+}
+
+inline void setLongPressMs(int ms)
+{
+    const int clamped = qBound(kMinLongPressMs, ms, kMaxLongPressMs);
+#ifdef Q_OS_ANDROID
+    QJniObject::callStaticMethod<void>(
+        "com/anything/kdenlive/KdenliveActivity", "setLongPressMs", "(I)V", jint(clamped));
+#endif
+    const QString path = longPressFilePath();
+    if (!path.isEmpty()) {
+        QFile f(path);
+        if (f.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
+            f.write(QByteArray::number(clamped));
+        }
+    }
+}
+
+inline void triggerLongPressHaptic()
+{
+#ifdef Q_OS_ANDROID
+    QJniObject::callStaticMethod<void>(
+        "com/anything/kdenlive/KdenliveActivity", "performLongPressHaptic", "()V");
+#endif
+}
+
+inline void showAndroidSettingsDialog(QMainWindow *mw)
+{
+    auto *dlg = new QDialog(mw);
+    dlg->setAttribute(Qt::WA_DeleteOnClose, true);
+    dlg->setWindowTitle(QStringLiteral("Android Settings"));
+
+    auto *root = new QVBoxLayout(dlg);
+    root->setContentsMargins(16, 16, 16, 16);
+    root->setSpacing(12);
+
+    auto *immersiveBox = new QCheckBox(QStringLiteral("Fullscreen (Immersive Mode)"), dlg);
+    immersiveBox->setChecked(getImmersiveEnabled());
+    QObject::connect(immersiveBox, &QCheckBox::toggled, dlg, [mw](bool checked) {
+        setImmersiveEnabled(checked, mw);
+    });
+    root->addWidget(immersiveBox);
+
+    auto *row = new QHBoxLayout();
+    row->setSpacing(8);
+    auto *label = new QLabel(QStringLiteral("Right-click hold delay (ms):"), dlg);
+    auto *edit = new QLineEdit(QString::number(getLongPressMs()), dlg);
+    edit->setPlaceholderText(QStringLiteral("135-4000"));
+    edit->setValidator(new QIntValidator(kMinLongPressMs, kMaxLongPressMs, edit));
+    edit->setFixedWidth(100);
+    row->addWidget(label);
+    row->addWidget(edit);
+    row->addStretch(1);
+    root->addLayout(row);
+
+    auto *hint = new QLabel(
+        QStringLiteral("Press and hold anywhere to trigger a right-click immediately once the delay passes (135–4000 ms)."),
+        dlg);
+    hint->setWordWrap(true);
+    hint->setStyleSheet(QStringLiteral("color: #9ba3aa; font-size: 12px;"));
+    root->addWidget(hint);
+
+    QObject::connect(edit, &QLineEdit::textChanged, dlg, [](const QString &text) {
+        bool ok = false;
+        const int v = text.trimmed().toInt(&ok);
+        if (ok && v >= kMinLongPressMs && v <= kMaxLongPressMs) {
+            setLongPressMs(v);
+        }
+    });
+    QObject::connect(edit, &QLineEdit::editingFinished, dlg, [edit]() {
+        bool ok = false;
+        const int parsed = edit->text().trimmed().toInt(&ok);
+        const int clamped = qBound(kMinLongPressMs, ok ? parsed : getLongPressMs(), kMaxLongPressMs);
+        setLongPressMs(clamped);
+        edit->setText(QString::number(clamped));
+    });
+
+    auto *btnRow = new QHBoxLayout();
+    btnRow->addStretch(1);
+    auto *closeBtn = new QPushButton(QStringLiteral("OK"), dlg);
+    closeBtn->setDefault(true);
+    QObject::connect(closeBtn, &QPushButton::clicked, dlg, [dlg, edit]() {
+        bool ok = false;
+        const int parsed = edit->text().trimmed().toInt(&ok);
+        const int clamped = qBound(kMinLongPressMs, ok ? parsed : getLongPressMs(), kMaxLongPressMs);
+        setLongPressMs(clamped);
+        dlg->accept();
+    });
+    btnRow->addWidget(closeBtn);
+    root->addLayout(btnRow);
+
+    dlg->resize(460, 220);
+    dlg->open();
+}
+
+inline void attachAndroidToolbarButton(QMainWindow *mw, int attempt = 0)
+{
+    if (!mw || mw->property("_plasma_android_btn_added").toBool()) {
+        return;
+    }
+    QToolBar *target = nullptr;
+    for (QToolBar *tb : mw->findChildren<QToolBar *>()) {
+        if (tb && tb->orientation() == Qt::Horizontal && tb->isVisible() && tb->actions().size() >= 3) {
+            target = tb;
+            break;
+        }
+    }
+    if (!target) {
+        if (attempt < 5) {
+            QPointer<QMainWindow> safeMw(mw);
+            QTimer::singleShot(attempt == 0 ? 400 : 1000, mw, [safeMw, attempt]() {
+                attachAndroidToolbarButton(safeMw.data(), attempt + 1);
+            });
+        }
+        return;
+    }
+    mw->setProperty("_plasma_android_btn_added", true);
+    target->addSeparator();
+    auto *act = target->addAction(QIcon::fromTheme(QStringLiteral("preferences-system")), QStringLiteral("Android"));
+    act->setToolTip(QStringLiteral("Android Settings (Immersive Mode & Right-Click Hold Delay)"));
+    QPointer<QMainWindow> safeMw(mw);
+    QObject::connect(act, &QAction::triggered, mw, [safeMw]() {
+        if (safeMw) {
+            showAndroidSettingsDialog(safeMw.data());
+        }
+    });
+    qInfo() << "PlasmaPopupWM attached Android settings button to toolbar" << target->objectName();
+}
 
 inline void setupIconThemePaths()
 {
@@ -1017,18 +1213,75 @@ class PlasmaPopupWM : public QObject
 public:
     explicit PlasmaPopupWM(QObject *parent = nullptr)
         : QObject(parent)
+        , m_lpTimer(new QTimer(this))
     {
+        m_lpTimer->setSingleShot(true);
+        connect(m_lpTimer, &QTimer::timeout, this, [this]() { fireLongPressRightClick(); });
     }
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override
     {
+        // Cancel hold-to-right-click on multi-touch gestures or app deactivation.
+        if (event->type() == QEvent::ApplicationDeactivate) {
+            cancelLongPress();
+            return QObject::eventFilter(watched, event);
+        }
+        if (event->type() == QEvent::TouchBegin || event->type() == QEvent::TouchUpdate) {
+            auto *te = static_cast<QTouchEvent *>(event);
+            if (te->points().size() > 1) {
+                cancelLongPress();
+            }
+        }
+
         QWidget *w = qobject_cast<QWidget *>(watched);
         if (!w) {
             return QObject::eventFilter(watched, event);
         }
 
-        if (event->type() == QEvent::Resize && qobject_cast<QMainWindow *>(w)) {
+        // Hold-to-right-click: fires immediately once hold_ms elapses WITHOUT waiting for finger lift.
+        if (event->type() == QEvent::MouseButtonPress) {
+            auto *me = static_cast<QMouseEvent *>(event);
+            if (me->button() == Qt::LeftButton && !QApplication::activePopupWidget()
+                && !qobject_cast<QLineEdit *>(w)) {
+                m_lpTarget = w;
+                m_lpLocalPos = me->position();
+                m_lpGlobalPos = me->globalPosition();
+                m_lpStartGlobal = me->globalPosition();
+                m_lpFired = false;
+                m_lpActive = true;
+                m_lpTimer->start(getLongPressMs());
+            } else {
+                cancelLongPress();
+            }
+        } else if (event->type() == QEvent::MouseMove) {
+            auto *me = static_cast<QMouseEvent *>(event);
+            if (m_lpFired && (me->buttons() & Qt::LeftButton)) {
+                // Swallow drag moves after right-click already opened so the widget never drags underneath.
+                return true;
+            }
+            if (m_lpActive && !m_lpFired) {
+                const qreal dist = (me->globalPosition() - m_lpStartGlobal).manhattanLength();
+                const qreal slop = qMax(qreal(14.0), qreal(QApplication::startDragDistance()) * 1.5);
+                if (dist > slop) {
+                    cancelLongPress();
+                } else {
+                    m_lpLocalPos = me->position();
+                    m_lpGlobalPos = me->globalPosition();
+                }
+            }
+        } else if (event->type() == QEvent::MouseButtonRelease) {
+            auto *me = static_cast<QMouseEvent *>(event);
+            if (m_lpFired && me->button() == Qt::LeftButton) {
+                m_lpFired = false;
+                m_lpActive = false;
+                // Swallow the trailing left release so lifting the finger never clicks/dismisses the menu.
+                return true;
+            }
+            if (me->button() == Qt::LeftButton) {
+                cancelLongPress();
+            }
+        } else if (event->type() == QEvent::Resize && qobject_cast<QMainWindow *>(w)) {
             if (PlasmaPopupOverlay *overlay = m_overlays.value(w).data()) {
                 overlay->syncGeometry();
                 for (const auto &f : overlay->frames) {
@@ -1082,11 +1335,35 @@ protected:
             }
         } else if (event->type() == QEvent::Show) {
             if (auto *mw = qobject_cast<QMainWindow *>(w)) {
-                if (mw->isWindow() && !(mw->windowState() & Qt::WindowFullScreen)) {
-                    mw->setWindowState(mw->windowState() | Qt::WindowFullScreen);
-                    qInfo() << "PlasmaPopupWM setWindowFullScreen on" << mw->metaObject()->className()
+                if (mw->isWindow()) {
+                    const bool wantFs = getImmersiveEnabled();
+                    const bool isFs = bool(mw->windowState() & Qt::WindowFullScreen);
+                    if (wantFs != isFs) {
+                        mw->setWindowState(wantFs
+                            ? (mw->windowState() | Qt::WindowFullScreen)
+                            : ((mw->windowState() & ~Qt::WindowFullScreen) | Qt::WindowMaximized));
+                    }
+                    qInfo() << "PlasmaPopupWM MainWindow show: immersive=" << wantFs
                             << "size=" << mw->size()
                             << "screen=" << (QApplication::primaryScreen() ? QApplication::primaryScreen()->geometry() : QRect());
+                    if (QScreen *scr = QApplication::primaryScreen(); scr && !mw->property("_plasma_scr_hooked").toBool()) {
+                        mw->setProperty("_plasma_scr_hooked", true);
+                        QPointer<QMainWindow> safeMw(mw);
+                        connect(scr, &QScreen::geometryChanged, mw, [this, safeMw](const QRect &) {
+                            if (!safeMw) {
+                                return;
+                            }
+                            if (PlasmaPopupOverlay *overlay = m_overlays.value(safeMw.data()).data()) {
+                                overlay->syncGeometry();
+                                for (const auto &f : overlay->frames) {
+                                    if (f) {
+                                        f->clampToOverlay();
+                                    }
+                                }
+                            }
+                        });
+                    }
+                    attachAndroidToolbarButton(mw);
                 }
             }
             maybeManage(w);
@@ -1209,9 +1486,69 @@ private:
         }
     }
 
+    void cancelLongPress()
+    {
+        if (m_lpTimer && m_lpTimer->isActive()) {
+            m_lpTimer->stop();
+        }
+        m_lpActive = false;
+    }
+
+    void fireLongPressRightClick()
+    {
+        if (!m_lpActive || m_lpFired) {
+            return;
+        }
+        m_lpActive = false;
+        m_lpFired = true;
+
+        const QPoint globalPt = m_lpGlobalPos.toPoint();
+        QWidget *target = QApplication::widgetAt(globalPt);
+        if (!target) {
+            target = m_lpTarget.data();
+        }
+        if (!target) {
+            m_lpFired = false;
+            return;
+        }
+        const QPointF localPt = target->mapFromGlobal(m_lpGlobalPos);
+        const QPointF scenePt = target->window()
+            ? QPointF(target->mapTo(target->window(), localPt.toPoint()))
+            : localPt;
+        qInfo() << "PlasmaPopupWM long-press right-click:"
+                << target->metaObject()->className()
+                << "global=" << globalPt << "local=" << localPt
+                << "holdMs=" << getLongPressMs();
+
+        triggerLongPressHaptic();
+
+        // Dispatch real RightButton press+release, then QContextMenuEvent if no popup opened yet.
+        // We never trigger m_lpTimer on RightButton presses, so nested QMenu::exec() loops won't
+        // recurse and m_lpFired will still swallow the user's trailing LeftButton move/release.
+        QMouseEvent rightPress(QEvent::MouseButtonPress, localPt, scenePt, m_lpGlobalPos,
+                               Qt::RightButton, Qt::RightButton, Qt::NoModifier);
+        QApplication::sendEvent(target, &rightPress);
+
+        QMouseEvent rightRelease(QEvent::MouseButtonRelease, localPt, scenePt, m_lpGlobalPos,
+                                 Qt::RightButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(target, &rightRelease);
+
+        if (!QApplication::activePopupWidget()) {
+            QContextMenuEvent ctx(QContextMenuEvent::Mouse, localPt.toPoint(), globalPt);
+            QApplication::sendEvent(target, &ctx);
+        }
+    }
+
     QHash<QWidget *, QPointer<PlasmaPopupOverlay>> m_overlays;
     QHash<QWidget *, QPointer<PlasmaWindowFrame>> m_frames;
     bool m_swallowNextBackRelease = false;
+    QTimer *m_lpTimer = nullptr;
+    QPointer<QWidget> m_lpTarget;
+    QPointF m_lpLocalPos;
+    QPointF m_lpGlobalPos;
+    QPointF m_lpStartGlobal;
+    bool m_lpActive = false;
+    bool m_lpFired = false;
 };
 
 inline void setupPlasmaAndPopupWM(QApplication &app)

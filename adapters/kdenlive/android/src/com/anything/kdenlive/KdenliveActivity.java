@@ -13,12 +13,14 @@ import android.os.Bundle;
 import android.system.Os;
 import android.util.DisplayMetrics;
 import android.util.Log;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -39,11 +41,23 @@ import org.qtproject.qt.android.bindings.QtActivity;
 public class KdenliveActivity extends QtActivity {
     private static final String TAG = "KdenliveAndroid";
     private static final String PREFS = "kdenlive_assets";
+    private static final String PREFS_SETTINGS = "kdenlive_android_settings";
     private static final String KEY_ASSETS_VERSION = "extracted_version";
+    private static final String KEY_IMMERSIVE = "immersive_mode";
+    private static final String KEY_LONG_PRESS_MS = "long_press_ms";
+    public static final int DEFAULT_LONG_PRESS_MS = 500;
+    public static final int MIN_LONG_PRESS_MS = 135;
+    public static final int MAX_LONG_PRESS_MS = 4000;
     private static final String[] ASSET_ROOTS = {"mlt-7", "kdenlive", "etc", "kxmlgui5", "icons", "qml"};
+
+    private static volatile KdenliveActivity sInstance;
+    private static volatile boolean sImmersiveMode = true;
+    private static volatile int sLongPressMs = DEFAULT_LONG_PRESS_MS;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        sInstance = this;
+        loadAndroidSettings();
         try {
             extractAssetsIfNeeded();
             configureEnvironment();
@@ -59,19 +73,112 @@ public class KdenliveActivity extends QtActivity {
         }
 
         super.onCreate(savedInstanceState);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            WindowManager.LayoutParams lp = getWindow().getAttributes();
-            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
-            getWindow().setAttributes(lp);
-        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            getWindow().setDecorFitsSystemWindows(false);
+            getWindow().setDecorFitsSystemWindows(!sImmersiveMode);
         }
         applyImmersiveMode();
-        // QtActivity resets window insets after surface creation; re-apply immersive mode once settled.
-        getWindow().getDecorView().postDelayed(this::applyImmersiveMode, 800);
-        getWindow().getDecorView().postDelayed(this::applyImmersiveMode, 2500);
+        // QtActivity resets window insets after surface creation; re-apply once settled if immersive.
+        getWindow().getDecorView().postDelayed(() -> {
+            if (sImmersiveMode) applyImmersiveMode();
+        }, 800);
+        getWindow().getDecorView().postDelayed(() -> {
+            if (sImmersiveMode) applyImmersiveMode();
+        }, 2500);
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (sInstance == this) {
+            sInstance = null;
+        }
+        super.onDestroy();
+    }
+
+    private void loadAndroidSettings() {
+        SharedPreferences prefs = getSharedPreferences(PREFS_SETTINGS, MODE_PRIVATE);
+        sImmersiveMode = prefs.getBoolean(KEY_IMMERSIVE, true);
+        int stored = prefs.getInt(KEY_LONG_PRESS_MS, DEFAULT_LONG_PRESS_MS);
+        sLongPressMs = clampLongPress(stored);
+        // Also respect long_press_ms.txt written under HOME if present (matches Android-Anything suite).
+        File lpFile = new File(getFilesDir(), "long_press_ms.txt");
+        if (lpFile.isFile()) {
+            try (InputStream in = new FileInputStream(lpFile)) {
+                byte[] buf = new byte[32];
+                int n = in.read(buf);
+                if (n > 0) {
+                    int fileVal = Integer.parseInt(new String(buf, 0, n, "UTF-8").trim());
+                    sLongPressMs = clampLongPress(fileVal);
+                }
+            } catch (Throwable ignored) {
+            }
+        } else {
+            writeLongPressFile(sLongPressMs);
+        }
+        Log.i(TAG, "Loaded Android settings: immersive=" + sImmersiveMode + " longPressMs=" + sLongPressMs);
+    }
+
+    private static int clampLongPress(int ms) {
+        return Math.max(MIN_LONG_PRESS_MS, Math.min(MAX_LONG_PRESS_MS, ms));
+    }
+
+    private void writeLongPressFile(int ms) {
+        File lpFile = new File(getFilesDir(), "long_press_ms.txt");
+        try (FileOutputStream out = new FileOutputStream(lpFile)) {
+            out.write(String.valueOf(ms).getBytes("UTF-8"));
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public static boolean isImmersiveEnabled() {
+        return sImmersiveMode;
+    }
+
+    public static void setImmersiveEnabled(final boolean enabled) {
+        sImmersiveMode = enabled;
+        final KdenliveActivity act = sInstance;
+        if (act == null) {
+            return;
+        }
+        act.getSharedPreferences(PREFS_SETTINGS, MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_IMMERSIVE, enabled)
+                .apply();
+        act.runOnUiThread(() -> {
+            Log.i(TAG, "Applying immersive mode=" + enabled);
+            act.applyImmersiveMode();
+        });
+    }
+
+    public static int getLongPressMs() {
+        return sLongPressMs;
+    }
+
+    public static void setLongPressMs(int ms) {
+        int clamped = clampLongPress(ms);
+        sLongPressMs = clamped;
+        final KdenliveActivity act = sInstance;
+        if (act == null) {
+            return;
+        }
+        act.getSharedPreferences(PREFS_SETTINGS, MODE_PRIVATE)
+                .edit()
+                .putInt(KEY_LONG_PRESS_MS, clamped)
+                .apply();
+        act.writeLongPressFile(clamped);
+        Log.i(TAG, "Updated long-press right-click delay=" + clamped + "ms");
+    }
+
+    public static void performLongPressHaptic() {
+        final KdenliveActivity act = sInstance;
+        if (act == null) {
+            return;
+        }
+        act.runOnUiThread(() -> {
+            try {
+                act.getWindow().getDecorView().performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            } catch (Throwable ignored) {
+            }
+        });
     }
 
     @Override
@@ -277,21 +384,46 @@ public class KdenliveActivity extends QtActivity {
     @SuppressWarnings("deprecation")
     private void applyImmersiveMode() {
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                WindowInsetsController ctrl = getWindow().getInsetsController();
-                if (ctrl != null) {
-                    ctrl.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
-                    ctrl.setSystemBarsBehavior(
-                            WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            if (sImmersiveMode) {
+                getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    WindowManager.LayoutParams lp = getWindow().getAttributes();
+                    lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                    getWindow().setAttributes(lp);
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    getWindow().setDecorFitsSystemWindows(false);
+                    WindowInsetsController ctrl = getWindow().getInsetsController();
+                    if (ctrl != null) {
+                        ctrl.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+                        ctrl.setSystemBarsBehavior(
+                                WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                    }
+                } else {
+                    getWindow().getDecorView().setSystemUiVisibility(
+                            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                                    | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                                    | View.SYSTEM_UI_FLAG_FULLSCREEN);
                 }
             } else {
-                getWindow().getDecorView().setSystemUiVisibility(
-                        View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                                | View.SYSTEM_UI_FLAG_FULLSCREEN);
+                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    WindowManager.LayoutParams lp = getWindow().getAttributes();
+                    lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
+                    getWindow().setAttributes(lp);
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    getWindow().setDecorFitsSystemWindows(true);
+                    WindowInsetsController ctrl = getWindow().getInsetsController();
+                    if (ctrl != null) {
+                        ctrl.show(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+                    }
+                } else {
+                    getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+                }
             }
         } catch (Throwable ignored) {
         }
