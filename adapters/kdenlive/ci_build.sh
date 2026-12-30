@@ -72,8 +72,10 @@ echo "Preinstalled cmake configs:"
 ls "$CRAFT_ROOT/lib/cmake" 2>/dev/null | sort || true
 
 if [[ -f "$DEPS_PREFIX/.kdenlive-deps-ok" && -d "$DEPS_PREFIX/prefix/lib/cmake/KF6CoreAddons" ]]; then
-    echo "Restoring cached KF6/Qt6 deps prefix from $DEPS_PREFIX/prefix..."
-    CRAFT_ROOT="$DEPS_PREFIX/prefix"
+    echo "Restoring cached KF6/Qt6 deps prefix into $CRAFT_ROOT..."
+    # Overlay onto the container's CRAFT_ROOT so mkspecs/libexec/jar and hardcoded
+    # /home/user/android-arm64-clang paths in CMake configs remain valid.
+    cp -a --remove-destination "$DEPS_PREFIX/prefix/." "$CRAFT_ROOT/"
 else
     CRAFT_WORK="$WORK_DIR/craft-stage"
     mkdir -p "$CRAFT_WORK" "$WORK_DIR/craft-downloads"
@@ -181,7 +183,8 @@ EOF
     # Save installed prefix (without build/downloads/craft-clone bloat) for future cached CI runs
     mkdir -p "$DEPS_PREFIX/prefix"
     cp -a "$CRAFT_ROOT/lib" "$CRAFT_ROOT/include" "$CRAFT_ROOT/share" "$CRAFT_ROOT/bin" \
-          "$CRAFT_ROOT/plugins" "$CRAFT_ROOT/qml" "$DEPS_PREFIX/prefix/" 2>/dev/null || true
+          "$CRAFT_ROOT/plugins" "$CRAFT_ROOT/qml" "$CRAFT_ROOT/mkspecs" "$CRAFT_ROOT/libexec" \
+          "$CRAFT_ROOT/jar" "$DEPS_PREFIX/prefix/" 2>/dev/null || true
     touch "$DEPS_PREFIX/.kdenlive-deps-ok"
 fi
 echo "Using final CRAFT_ROOT=$CRAFT_ROOT"
