@@ -9,6 +9,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.system.Os;
+import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.View;
 import android.view.WindowInsets;
@@ -21,6 +22,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 import org.libsdl.app.SDLAudioManager;
 import org.qtproject.qt.android.bindings.QtActivity;
@@ -101,6 +103,27 @@ public class KdenliveActivity extends QtActivity {
         Os.setenv("MLT_NO_VDPAU", "1", true);
         Os.setenv("SDL_AUDIODRIVER", "aaudio", false);
         Os.setenv("QT_QUICK_CONTROLS_STYLE", "Basic", true);
+        // Fit Kdenlive's desktop QML/Widgets layout onto high-DPI phone screens (e.g. 2400x1080 @ 400dpi,
+        // where raw logical height is only 432dp and clips Splash.qml's "Start Editing" button).
+        // Tablets with >= 720dp short edge keep native Qt scaling untouched.
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        int shortPx = Math.min(dm.widthPixels, dm.heightPixels);
+        float density = dm.density > 0f ? dm.density : 1f;
+        float logicalShort = shortPx / density;
+        if (logicalShort < 720f && density > 1.0f) {
+            float targetShortLogical = 760f;
+            float factor = Math.max(1.0f, Math.min(density, shortPx / targetShortLogical));
+            Os.setenv("QT_ENABLE_HIGHDPI_SCALING", "0", true);
+            Os.setenv("QT_SCALE_FACTOR", String.format(Locale.US, "%.3f", factor), true);
+            Os.setenv("QT_SCALE_FACTOR_ROUNDING_POLICY", "PassThrough", true);
+            Os.setenv("QT_FONT_DPI", "96", true);
+            Log.i(TAG, "Compact phone scaling: " + dm.widthPixels + "x" + dm.heightPixels
+                    + " density=" + density + " (logicalShort=" + logicalShort
+                    + ") -> QT_SCALE_FACTOR=" + factor);
+        } else {
+            Log.i(TAG, "Native scaling: " + dm.widthPixels + "x" + dm.heightPixels
+                    + " density=" + density + " (logicalShort=" + logicalShort + ")");
+        }
         // Apply KDE Plasma 6 Breeze Dark palette to QtQuick Controls (Splash screen / QML dialogs).
         File qqcConf = new File(filesDir, "qtquickcontrols2.conf");
         try (FileOutputStream out = new FileOutputStream(qqcConf)) {

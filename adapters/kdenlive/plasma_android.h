@@ -17,6 +17,7 @@
 #include <QDialog>
 #include <QDir>
 #include <QEvent>
+#include <QFileDialog>
 #include <QFont>
 #include <QHash>
 #include <QHBoxLayout>
@@ -1154,6 +1155,13 @@ private:
         const bool isManagedType = (qobject_cast<QDialog *>(w) != nullptr) || type == Qt::Dialog || type == Qt::Tool;
         if (!isManagedType) {
             return;
+        }
+        // Let Android's native DocumentsUI picker handle native QFileDialogs without wrapping an empty Qt shell behind it.
+        if (auto *fd = qobject_cast<QFileDialog *>(w)) {
+            if (!fd->testOption(QFileDialog::DontUseNativeDialog)) {
+                qInfo() << "PlasmaPopupWM skipping native QFileDialog";
+                return;
+            }
         }
 
         w->setProperty("_plasma_wm_wrapped", true);
