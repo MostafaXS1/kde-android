@@ -305,6 +305,8 @@ echo "=== Configure Kdenlive ==="
     "${KCFG_ARGS[@]}" \
     -DCMAKE_INCLUDE_PATH="$FFMPEG_PREFIX/include" \
     -DCMAKE_LIBRARY_PATH="$FFMPEG_PREFIX/lib" \
+    -DFFMPEG_INCLUDE_DIRS="$FFMPEG_PREFIX/include" \
+    -DFFMPEG_LIBRARIES="$FFMPEG_PREFIX/lib/libavformat.so;$FFMPEG_PREFIX/lib/libavcodec.so;$FFMPEG_PREFIX/lib/libswresample.so;$FFMPEG_PREFIX/lib/libavutil.so;$FFMPEG_PREFIX/lib/libavfilter.so;$FFMPEG_PREFIX/lib/libswscale.so" \
     -DAVCODEC_INCLUDE_DIRS="$FFMPEG_PREFIX/include" \
     -DAVCODEC_LIBRARIES="$FFMPEG_PREFIX/lib/libavcodec.so" \
     -DAVFILTER_INCLUDE_DIRS="$FFMPEG_PREFIX/include" \
@@ -340,9 +342,16 @@ PY
 cmake -DCMAKE_INSTALL_PREFIX="$KDENLIVE_INSTALL" -P "$KDENLIVE_BUILD/cmake_install.cmake"
 
 # Package kdenlive_render as libkdenlive_render.so so Android extracts it into nativeLibraryDir
+mkdir -p "$KDENLIVE_SRC/android-kdenlive/libs/arm64-v8a"
 if [[ -f "$KDENLIVE_INSTALL/bin/kdenlive_render" ]]; then
-    mkdir -p "$KDENLIVE_SRC/android-kdenlive/libs/arm64-v8a"
     cp -f "$KDENLIVE_INSTALL/bin/kdenlive_render" "$KDENLIVE_SRC/android-kdenlive/libs/arm64-v8a/libkdenlive_render.so"
+fi
+
+# Bundle NDK libomp.so (required by OpenMP-linked Craft/KF6/MLT libs such as kirigami/knewstuff)
+LIBOMP_SO="$(find "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64" -path '*/aarch64/libomp.so' | head -n 1 || true)"
+if [[ -n "$LIBOMP_SO" ]]; then
+    echo "Bundling NDK OpenMP runtime: $LIBOMP_SO"
+    cp -f "$LIBOMP_SO" "$KDENLIVE_SRC/android-kdenlive/libs/arm64-v8a/libomp.so"
 fi
 
 # Collect transitive DT_NEEDED runtime .so deps from CRAFT_ROOT for MLT plugins,
@@ -395,6 +404,9 @@ while queue:
             continue
         if (dest_dir / d).exists():
             continue
+        if d in ("libavdevice.so", "libpostproc.so"):
+            print(f"NOTE: {cur.name} references optional {d} (skipping non-MediaCodec Craft FFmpeg lib)")
+            continue
         cand = craft_lib / d
         if cand.is_file():
             shutil.copy2(cand, dest_dir / d)
@@ -412,8 +424,19 @@ if missing:
 PY
 
 echo "=== Package APK via Qt androiddeployqt / Gradle ==="
+cmake --build "$KDENLIVE_BUILD" --target kdenlive_prepare_apk_dir
+if [[ ! -f "$KDENLIVE_BUILD/src/android-build/libs/arm64-v8a/libkdenlive_arm64-v8a.so" ]]; then
+    FOUND_BIN="$(find "$KDENLIVE_BUILD" "$KDENLIVE_INSTALL" -name '*kdenlive_arm64-v8a.so' | head -n 1 || true)"
+    if [[ -n "$FOUND_BIN" ]]; then
+        echo "Copying $FOUND_BIN -> $KDENLIVE_BUILD/src/android-build/libs/arm64-v8a/libkdenlive_arm64-v8a.so"
+        mkdir -p "$KDENLIVE_BUILD/src/android-build/libs/arm64-v8a"
+        cp -f "$FOUND_BIN" "$KDENLIVE_BUILD/src/android-build/libs/arm64-v8a/libkdenlive_arm64-v8a.so"
+    fi
+fi
 cmake --build "$KDENLIVE_BUILD" --target kdenlive_make_apk || \
     cmake --build "$KDENLIVE_BUILD" --target apk || {
+        echo "=== Deployment settings ===" >&2
+        cat "$KDENLIVE_BUILD/src/android-kdenlive-deployment-settings.json" >&2 || true
         echo "=== Available APK/deploy targets ===" >&2
         cmake --build "$KDENLIVE_BUILD" --target help | grep -iE "apk|deploy|aab|android" >&2 || true
         exit 1
