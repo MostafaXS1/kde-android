@@ -21,6 +21,14 @@ ext {
     installPrefix = System.getenv('KDENLIVE_INSTALL_PREFIX') ?: ''
     mltPrefix = System.getenv('MLT_INSTALL_PREFIX') ?: installPrefix
     ffmpegPrefix = System.getenv('FFMPEG_INSTALL_PREFIX') ?: installPrefix
+    kddwPrefix = System.getenv('KDDW_INSTALL_PREFIX') ?: installPrefix
+}
+
+tasks.register('copyKddwLibs', Copy) {
+    onlyIf { kddwPrefix && file("$kddwPrefix/lib").exists() }
+    from "$kddwPrefix/lib"
+    into "libs/$abi"
+    include "*.so"
 }
 
 // Krita-style plugin rename so Android extracts MLT plugins into nativeLibraryDir.
@@ -144,5 +152,5 @@ android {
         abortOnError false
     }
 
-    preBuild.dependsOn(copyMltPlugins, copyExtraMltFiles, copyFfmpegLibs, copyMltCoreLibs, copyMeltExecutable, copyKdenliveAssets)
+    preBuild.dependsOn(copyMltPlugins, copyExtraMltFiles, copyFfmpegLibs, copyMltCoreLibs, copyMeltExecutable, copyKddwLibs, copyKdenliveAssets)
 }

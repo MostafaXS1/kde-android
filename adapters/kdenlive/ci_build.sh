@@ -148,7 +148,6 @@ EOF
         kde/frameworks/tier3/ktextwidgets
         kde/frameworks/tier3/kxmlgui
         kde/frameworks/tier3/purpose
-        qt-libs/kddockwidgets
         libs/imath
         libs/rapidjson
         libs/opentimelineio
@@ -186,6 +185,13 @@ EOF
     touch "$DEPS_PREFIX/.kdenlive-deps-ok"
 fi
 echo "Using final CRAFT_ROOT=$CRAFT_ROOT"
+
+# ------------------------------------------------------------------
+# Stage 2b: Build/reuse KDDockWidgets 2.4.1 (with Android X11 guard patch)
+# ------------------------------------------------------------------
+KDDW_PREFIX="$CACHE_DIR/kddw-arm64"
+echo "=== Stage 2b: KDDockWidgets 2.4.1 ==="
+bash "$ADAPTER/build_kddockwidgets.sh" "$KDDW_PREFIX" "$CRAFT_ROOT" "$WORK_DIR/kddw"
 
 # ------------------------------------------------------------------
 # Stage 3: Build/reuse patched MLT v7.42.0 (MediaCodec + Android plugin loader)
@@ -226,9 +232,10 @@ export KDENLIVE_KEY_PASSWORD="$KEY_PASS"
 export KDENLIVE_INSTALL_PREFIX="$KDENLIVE_INSTALL"
 export MLT_INSTALL_PREFIX="$MLT_PREFIX"
 export FFMPEG_INSTALL_PREFIX="$FFMPEG_PREFIX"
+export KDDW_INSTALL_PREFIX="$KDDW_PREFIX"
 export ANDROID_ABI="arm64-v8a"
 
-export PKG_CONFIG_LIBDIR="$FFMPEG_PREFIX/lib/pkgconfig:$MLT_PREFIX/lib/pkgconfig:$CRAFT_ROOT/lib/pkgconfig"
+export PKG_CONFIG_LIBDIR="$FFMPEG_PREFIX/lib/pkgconfig:$MLT_PREFIX/lib/pkgconfig:$KDDW_PREFIX/lib/pkgconfig:$CRAFT_ROOT/lib/pkgconfig"
 export PKG_CONFIG_PATH="$PKG_CONFIG_LIBDIR"
 
 QT_CMAKE="$CRAFT_ROOT/bin/qt-cmake"
@@ -243,7 +250,7 @@ echo "=== Configure Kdenlive ==="
     -DANDROID_SDK_ROOT="$ANDROID_HOME" \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX="$KDENLIVE_INSTALL" \
-    -DCMAKE_PREFIX_PATH="$CRAFT_ROOT;$MLT_PREFIX;$FFMPEG_PREFIX" \
+    -DCMAKE_PREFIX_PATH="$CRAFT_ROOT;$KDDW_PREFIX;$MLT_PREFIX;$FFMPEG_PREFIX" \
     -DQT_HOST_PATH="$QT_HOST_PATH" \
     -DKF6_HOST_TOOLING=/opt/nativetooling6 \
     -DUSE_DBUS=OFF \
