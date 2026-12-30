@@ -36,12 +36,21 @@ cmake -G Ninja -S "$SRC" -B "$BLD" \
 
 cmake --build "$BLD" --parallel "$JOBS"
 
+RCC_BIN="$(find "$QT_HOST_PATH" -name rcc -type f -executable 2>/dev/null | head -n 1 || command -v rcc)"
+if [[ ! -f "$BLD/icons/breeze-icons.rcc" ]]; then
+    echo "Generating Breeze light + dark .rcc directly via built host tools..."
+    mkdir -p "$BLD/breeze/icons" "$BLD/breeze/icons-dark" "$BLD/icons"
+    "$BLD/bin/generate-symbolic-dark" "$SRC/icons" "$BLD/breeze/icons" "$BLD/breeze/icons-dark"
+    "$BLD/bin/qrcAlias" -o "$BLD/icons/breeze-icons.qrc" "$SRC/icons" "$BLD/breeze/icons"
+    "$BLD/bin/qrcAlias" -o "$BLD/icons/breeze-icons.qrc.dark.dummy" "$SRC/icons" "$BLD/breeze/icons" "$BLD/breeze/icons-dark"
+    "$RCC_BIN" --binary -o "$BLD/icons/breeze-icons.rcc" "$BLD/icons/breeze-icons.qrc"
+fi
+
 echo "=== breeze-icons.qrc header ==="
 head -n 10 "$BLD/icons/breeze-icons.qrc" || true
 
 cp -f "$BLD/icons/breeze-icons.rcc" "$PREFIX/breeze-icons.rcc"
 # Build matching dark theme .rcc directly from the generated dark .qrc
-RCC_BIN="$(find "$QT_HOST_PATH" -name rcc -type f -executable 2>/dev/null | head -n 1 || command -v rcc)"
 if [[ -f "$BLD/icons/breeze-icons.qrc.dark.dummy" && -n "$RCC_BIN" ]]; then
     "$RCC_BIN" --binary -o "$PREFIX/breeze-icons-dark.rcc" "$BLD/icons/breeze-icons.qrc.dark.dummy"
 else
