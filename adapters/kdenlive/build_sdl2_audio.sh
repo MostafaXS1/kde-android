@@ -65,10 +65,7 @@ cmake -G Ninja -S "$SRC" -B "$BLD" \
     -DSDL_SHARED=ON \
     -DSDL_STATIC=OFF \
     -DSDL_TEST=OFF \
-    -DSDL_AUDIO=ON \
-    -DSDL_HIDAPI=OFF \
-    -DSDL_HAPTIC=OFF \
-    -DSDL_JOYSTICK=OFF
+    -DSDL_AUDIO=ON
 
 cmake --build "$BLD" --parallel "$JOBS"
 cmake --install "$BLD"
