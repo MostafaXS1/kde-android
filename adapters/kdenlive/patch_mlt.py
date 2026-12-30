@@ -69,7 +69,7 @@ def patch_producer_avformat(path: Path) -> None:
             av_buffer_unref(&codec_context->hw_device_ctx);
             opened = avcodec_open2(codec_context, codec, NULL);
         }
-        if (codec && open_rc >= 0) {
+        if (codec && opened >= 0) {
 #else
         if (codec && avcodec_open2(codec_context, codec, NULL) >= 0) {
 #endif"""
