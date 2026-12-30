@@ -48,6 +48,7 @@
 #include <QToolBar>
 #include <QToolButton>
 #include <QTouchEvent>
+#include <QUrl>
 #include <QVBoxLayout>
 #include <QWheelEvent>
 #include <QWidget>
@@ -1500,11 +1501,39 @@ private:
         if (!isManagedType) {
             return;
         }
-        // Let Android's native DocumentsUI picker handle native QFileDialogs without wrapping an empty Qt shell behind it.
+        // On Android, native DocumentsUI returns content:// URIs that Kdenlive's QFile/QSaveFile
+        // cannot write to ("Cannot write to file content://..."). With AA_DontUseNativeDialogs set,
+        // every QFileDialog uses Qt's in-process QFileSystemModel returning real POSIX paths.
         if (auto *fd = qobject_cast<QFileDialog *>(w)) {
-            if (!fd->testOption(QFileDialog::DontUseNativeDialog)) {
-                qInfo() << "PlasmaPopupWM skipping native QFileDialog";
-                return;
+            fd->setOption(QFileDialog::DontUseNativeDialog, true);
+            if (fd->sidebarUrls().isEmpty()) {
+                QList<QUrl> urls;
+                for (const QString &cand : {QStringLiteral("/storage/emulated/0/Movies"),
+                                            QStringLiteral("/storage/emulated/0/Download"),
+                                            QStringLiteral("/storage/emulated/0/DCIM"),
+                                            QStringLiteral("/storage/emulated/0/Music"),
+                                            QStringLiteral("/storage/emulated/0/Pictures"),
+                                            QStringLiteral("/storage/emulated/0")}) {
+                    if (QDir(cand).exists()) {
+                        urls.append(QUrl::fromLocalFile(cand));
+                    }
+                }
+                if (!urls.isEmpty()) {
+                    fd->setSidebarUrls(urls);
+                }
+            }
+            const QString curDir = fd->directory().absolutePath();
+            if (curDir.isEmpty() || curDir == QLatin1String("/")
+                || curDir.startsWith(QLatin1String("/data/"))
+                || curDir.contains(QLatin1String("/Android/data/"))) {
+                for (const QString &cand : {QStringLiteral("/storage/emulated/0/Movies"),
+                                            QStringLiteral("/storage/emulated/0/Download"),
+                                            QStringLiteral("/storage/emulated/0")}) {
+                    if (QDir(cand).exists()) {
+                        fd->setDirectory(cand);
+                        break;
+                    }
+                }
             }
         }
 
@@ -1620,6 +1649,9 @@ private:
 
 inline void setupPlasmaAndPopupWM(QApplication &app)
 {
+    // Force in-process Qt file dialogs on Android so Open/Save/Save As/Export return writable
+    // POSIX paths (/storage/emulated/0/...) instead of unwritable content:// URIs.
+    app.setAttribute(Qt::AA_DontUseNativeDialogs, true);
     applyPlasmaBreezeDark(app);
     auto *wm = new PlasmaPopupWM(&app);
     app.installEventFilter(wm);
