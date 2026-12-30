@@ -1,0 +1,272 @@
+#!/usr/bin/env bash
+# Full reproducible Kdenlive Android arm64-v8a build executed inside
+# invent-registry.kde.org/sysadmin/ci-images/android-qt611-ci:latest
+set -Eeuo pipefail
+
+WS="${WS:-/ws}"
+ADAPTER="$WS/adapters/kdenlive"
+CACHE_DIR="${CACHE_DIR:-$WS/.kdenlive-cache}"
+WORK_DIR="${WORK_DIR:-/tmp/kdenlive-work}"
+OUT_DIR="$WS/output"
+LOG_DIR="$WS/logs"
+JOBS="$(nproc 2>/dev/null || echo 4)"
+
+mkdir -p "$CACHE_DIR" "$WORK_DIR" "$OUT_DIR" "$LOG_DIR"
+git config --global --add safe.directory '*'
+
+echo "=== Container environment probe ==="
+df -h
+ls -la /home/user /opt || true
+ls -la /home/user/android-arm64-clang 2>/dev/null || true
+ls -la /opt/nativetooling /opt/nativetooling6 2>/dev/null || true
+echo "QT_HOST_PATH=${QT_HOST_PATH:-<unset>} ANDROID_NDK_ROOT=${ANDROID_NDK_ROOT:-<unset>} ANDROID_HOME=${ANDROID_HOME:-<unset>}"
+echo "JAVA_HOME=${JAVA_HOME:-<unset>} CMAKE=$(command -v cmake || true) NINJA=$(command -v ninja || true)"
+
+# Source KDE container environment if present
+if [[ -f /var/lib/ci-files/setup-environment.sh ]]; then
+    # shellcheck disable=SC1091
+    source /var/lib/ci-files/setup-environment.sh
+fi
+export ANDROID_NDK_ROOT="${ANDROID_NDK_ROOT:-${ANDROID_NDK:-/opt/android-sdk/ndk/30.0.16248370}}"
+export ANDROID_HOME="${ANDROID_HOME:-/opt/android-sdk}"
+export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+export QT_HOST_PATH="${QT_HOST_PATH:-/opt/nativetooling}"
+export PATH="/opt/cmake/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+API="${ANDROID_API:-28}"
+echo "Resolved ANDROID_NDK_ROOT=$ANDROID_NDK_ROOT API=$API"
+
+# Locate prebuilt Craft root in android-qt611-ci
+CRAFT_ROOT=""
+for cand in /home/user/android-arm64-clang /root/android-arm64-clang /home/user/CraftRoot/android-arm64-clang; do
+    if [[ -d "$cand/lib/cmake/Qt6" ]]; then
+        CRAFT_ROOT="$cand"
+        break
+    fi
+done
+if [[ -z "$CRAFT_ROOT" ]]; then
+    # Fallback search
+    FOUND="$(find /home /root /opt -maxdepth 5 -path '*/lib/cmake/Qt6/Qt6Config.cmake' 2>/dev/null | head -n 1 || true)"
+    if [[ -n "$FOUND" ]]; then
+        CRAFT_ROOT="$(dirname "$(dirname "$(dirname "$(dirname "$FOUND")")")")"
+    fi
+fi
+echo "CRAFT_ROOT=${CRAFT_ROOT:-<not-found>}"
+[[ -n "$CRAFT_ROOT" && -d "$CRAFT_ROOT" ]] || { echo "ERROR: Could not locate Qt6 Android prefix in container" >&2; exit 1; }
+
+# ------------------------------------------------------------------
+# Stage 1: Build/reuse MediaCodec-enabled FFmpeg (shared libs)
+# ------------------------------------------------------------------
+FFMPEG_PREFIX="$CACHE_DIR/ffmpeg-mediacodec-arm64"
+echo "=== Stage 1: FFmpeg MediaCodec ==="
+bash "$ADAPTER/build_ffmpeg_mediacodec.sh" "$FFMPEG_PREFIX" "$WORK_DIR/ffmpeg"
+
+# ------------------------------------------------------------------
+# Stage 2: Build/reuse KF6 + KDDockWidgets + Imath + OTIO via Craft
+# ------------------------------------------------------------------
+DEPS_PREFIX="$CACHE_DIR/kde-deps-arm64"
+mkdir -p "$DEPS_PREFIX"
+echo "=== Stage 2: Kdenlive KF6 & Qt6 Dependencies ==="
+
+# Inspect what KF6/Qt6/media packages already exist in CRAFT_ROOT
+echo "Preinstalled Qt6 cmake configs:"
+ls "$CRAFT_ROOT/lib/cmake" 2>/dev/null | sort | head -n 120 || true
+
+if [[ ! -f "$DEPS_PREFIX/.kdenlive-deps-ok" ]]; then
+    CRAFT_WORK="$WORK_DIR/craft-stage"
+    mkdir -p "$CRAFT_WORK"
+    cd "$CRAFT_WORK"
+    [[ -d craftmaster ]] || git clone --depth=1 https://invent.kde.org/packaging/craftmaster.git
+    [[ -d craft-ci ]] || git clone --depth=1 https://invent.kde.org/sysadmin/craft-ci.git
+
+    # Point CraftRoot at our persistent cache dir or container root cleanly
+    CRAFT_INI="$CRAFT_WORK/local-craft.ini"
+    cat > "$CRAFT_INI" <<EOF
+[GeneralSettings]
+ContinuousIntegration/ClearBuildFolder = True
+Packager/RepositoryUrl = https://files.kde.org/craft/Qt6/
+General/KFHostToolingVersion = 6
+
+[Variables]
+Root = $CACHE_DIR/craftroot
+
+[BlueprintSettings]
+libs/qt.qtMajorVersion = 6
+libs/qt5.ignored = True
+libs/qt6/qtdoc.ignored = True
+/.buildTests = False
+kde/frameworks/tier1/kconfig.useDBus = False
+kde/frameworks/tier2/kcrash.ignored = True
+kde/frameworks/tier3/kio.useDBus = False
+libs/ffmpeg.ignored = True
+
+[android-arm64-clang-BlueprintSettings]
+libs/qt6/qtsvg.featureArguments = -feature-qgraphicssvgitem
+EOF
+
+    python3 craftmaster/CraftMaster.py \
+        --config craft-ci/qt6/CraftConfig.ini \
+        --config-override "$CRAFT_INI" \
+        --target android-arm64-clang \
+        -c -i craft
+
+    # Seed CraftRoot prefix from container's prebuilt Qt6/base if available (avoid rebuilding Qt6!).
+    TARGET_ROOT="$CACHE_DIR/craftroot/android-arm64-clang"
+    if [[ ! -d "$TARGET_ROOT/lib/cmake/Qt6" && "$CRAFT_ROOT" != "$TARGET_ROOT" ]]; then
+        echo "Copying prebuilt Qt6 base tree from $CRAFT_ROOT -> $TARGET_ROOT..."
+        mkdir -p "$TARGET_ROOT"
+        cp -a "$CRAFT_ROOT/." "$TARGET_ROOT/"
+    fi
+
+    # Build/install required KF6 + KDDockWidgets + OTIO + Imath + breeze-icons
+    CRAFT_PKGS=(
+        kde/frameworks/tier1/breeze-icons
+        kde/frameworks/tier1/karchive
+        kde/frameworks/tier1/kcodecs
+        kde/frameworks/tier1/kconfig
+        kde/frameworks/tier1/kcoreaddons
+        kde/frameworks/tier1/kguiaddons
+        kde/frameworks/tier1/ki18n
+        kde/frameworks/tier1/kitemviews
+        kde/frameworks/tier1/kplotting
+        kde/frameworks/tier1/kwidgetsaddons
+        kde/frameworks/tier2/kcompletion
+        kde/frameworks/tier2/kjobwidgets
+        kde/frameworks/tier2/kfilemetadata
+        kde/frameworks/tier2/kcolorscheme
+        kde/frameworks/tier3/kbookmarks
+        kde/frameworks/tier3/kconfigwidgets
+        kde/frameworks/tier3/kiconthemes
+        kde/frameworks/tier3/kio
+        kde/frameworks/tier3/knewstuff
+        kde/frameworks/tier3/knotifications
+        kde/frameworks/tier3/knotifyconfig
+        kde/frameworks/tier3/kservice
+        kde/frameworks/tier3/ktextwidgets
+        kde/frameworks/tier3/kxmlgui
+        kde/frameworks/tier3/purpose
+        qt-libs/kddockwidgets
+        libs/imath
+        libs/rapidjson
+        libs/opentimelineio
+    )
+
+    for pkg in "${CRAFT_PKGS[@]}"; do
+        echo "--- Craft installing: $pkg ---"
+        python3 craftmaster/CraftMaster.py \
+            --config craft-ci/qt6/CraftConfig.ini \
+            --config-override "$CRAFT_INI" \
+            --target android-arm64-clang \
+            -c -i --no-cache "$pkg" || {
+                echo "WARNING: Craft install failed for $pkg (retry with cache)"
+                python3 craftmaster/CraftMaster.py \
+                    --config craft-ci/qt6/CraftConfig.ini \
+                    --config-override "$CRAFT_INI" \
+                    --target android-arm64-clang \
+                    -c -i "$pkg"
+            }
+    done
+    # Remember resolved root
+    echo "$TARGET_ROOT" > "$DEPS_PREFIX/.craft-root-path"
+    touch "$DEPS_PREFIX/.kdenlive-deps-ok"
+fi
+
+if [[ -f "$DEPS_PREFIX/.craft-root-path" ]]; then
+    CRAFT_ROOT="$(cat "$DEPS_PREFIX/.craft-root-path")"
+fi
+echo "Using final CRAFT_ROOT=$CRAFT_ROOT"
+
+# ------------------------------------------------------------------
+# Stage 3: Build/reuse patched MLT v7.42.0 (MediaCodec + Android plugin loader)
+# ------------------------------------------------------------------
+MLT_PREFIX="$CACHE_DIR/mlt-arm64"
+echo "=== Stage 3: MLT v7.42.0 (MediaCodec + Android plugin loader) ==="
+bash "$ADAPTER/build_mlt.sh" "$MLT_PREFIX" "$CRAFT_ROOT" "$FFMPEG_PREFIX" "$WORK_DIR/mlt"
+
+# ------------------------------------------------------------------
+# Stage 4: Fetch, patch, build & package Kdenlive APK
+# ------------------------------------------------------------------
+KDENLIVE_SRC="$WORK_DIR/kdenlive-src"
+KDENLIVE_BUILD="$WORK_DIR/kdenlive-build"
+KDENLIVE_INSTALL="$WORK_DIR/kdenlive-install"
+rm -rf "$KDENLIVE_SRC" "$KDENLIVE_BUILD" "$KDENLIVE_INSTALL"
+
+echo "=== Stage 4: Clone & Patch Kdenlive ==="
+git clone --depth=1 https://invent.kde.org/multimedia/kdenlive.git "$KDENLIVE_SRC"
+bash "$ADAPTER/prepare.sh" kdenlive Kdenlive "$KDENLIVE_SRC" release
+
+# Ensure Qt6 Android keystore exists (secret-backed if supplied, else ephemeral CI key)
+KEYSTORE="$WORK_DIR/kdenlive-ci.jks"
+if [[ -n "${KDENLIVE_KEYSTORE_BASE64:-}" ]]; then
+    echo "$KDENLIVE_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE"
+    KEY_PASS="${KDENLIVE_KEYSTORE_PASSWORD:-android}"
+    KEY_ALIAS="${KDENLIVE_KEY_ALIAS:-kdenliveandroid}"
+else
+    KEY_PASS="android"
+    KEY_ALIAS="kdenliveandroid"
+    keytool -genkeypair -v -keystore "$KEYSTORE" -storepass "$KEY_PASS" -keypass "$KEY_PASS" \
+        -alias "$KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 3650 \
+        -dname "CN=Kdenlive Android CI,O=Android-Anything,C=US"
+fi
+export KDENLIVE_KEYSTORE="$KEYSTORE"
+export KDENLIVE_KEYSTORE_PASSWORD="$KEY_PASS"
+export KDENLIVE_KEY_ALIAS="$KEY_ALIAS"
+export KDENLIVE_KEY_PASSWORD="$KEY_PASS"
+export KDENLIVE_INSTALL_PREFIX="$KDENLIVE_INSTALL"
+export MLT_INSTALL_PREFIX="$MLT_PREFIX"
+export FFMPEG_INSTALL_PREFIX="$FFMPEG_PREFIX"
+export ANDROID_ABI="arm64-v8a"
+
+export PKG_CONFIG_LIBDIR="$FFMPEG_PREFIX/lib/pkgconfig:$MLT_PREFIX/lib/pkgconfig:$CRAFT_ROOT/lib/pkgconfig"
+export PKG_CONFIG_PATH="$PKG_CONFIG_LIBDIR"
+
+QT_CMAKE="$CRAFT_ROOT/bin/qt-cmake"
+[[ -x "$QT_CMAKE" ]] || QT_CMAKE="cmake"
+
+echo "=== Configure Kdenlive ==="
+"$QT_CMAKE" -G Ninja -S "$KDENLIVE_SRC" -B "$KDENLIVE_BUILD" \
+    -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_ROOT/build/cmake/android.toolchain.cmake" \
+    -DANDROID_ABI=arm64-v8a \
+    -DANDROID_PLATFORM="android-${API}" \
+    -DANDROID_STL=c++_shared \
+    -DANDROID_SDK_ROOT="$ANDROID_HOME" \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX="$KDENLIVE_INSTALL" \
+    -DCMAKE_PREFIX_PATH="$CRAFT_ROOT;$MLT_PREFIX;$FFMPEG_PREFIX" \
+    -DQT_HOST_PATH="$QT_HOST_PATH" \
+    -DKF6_HOST_TOOLING=/opt/nativetooling6 \
+    -DUSE_DBUS=OFF \
+    -DBUILD_TESTING=OFF \
+    -DBUILD_QCH=OFF \
+    -DRELEASE_BUILD=ON \
+    -DQT_ANDROID_PACKAGE_SOURCE_DIR="$KDENLIVE_SRC/android-kdenlive" \
+    -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-z,max-page-size=16384"
+
+echo "=== Build & Install Kdenlive ==="
+cmake --build "$KDENLIVE_BUILD" --parallel "$JOBS" --target kdenlive kdenlive_render
+cmake --install "$KDENLIVE_BUILD"
+
+echo "=== Package APK via Qt androiddeployqt / Gradle ==="
+cmake --build "$KDENLIVE_BUILD" --target kdenlive_make_apk || \
+    cmake --build "$KDENLIVE_BUILD" --target apk
+
+APK_FOUND="$(find "$KDENLIVE_BUILD" -name '*release*.apk' -o -name '*-unsigned.apk' -o -name '*.apk' | head -n 1 || true)"
+[[ -n "$APK_FOUND" && -f "$APK_FOUND" ]] || { echo "ERROR: No APK produced by Qt/Gradle build" >&2; exit 1; }
+
+# Align & v1/v2/v3 sign using SDK build-tools
+BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+ALIGNED="$WORK_DIR/kdenlive-aligned.apk"
+SIGNED="$OUT_DIR/kdenlive-arm64-v8a.apk"
+"$BUILD_TOOLS/zipalign" -f -p 4 "$APK_FOUND" "$ALIGNED"
+"$BUILD_TOOLS/apksigner" sign \
+    --ks "$KEYSTORE" \
+    --ks-key-alias "$KEY_ALIAS" \
+    --ks-pass "pass:$KEY_PASS" \
+    --key-pass "pass:$KEY_PASS" \
+    --v1-signing-enabled true \
+    --v2-signing-enabled true \
+    --v3-signing-enabled true \
+    --out "$SIGNED" "$ALIGNED"
+
+"$BUILD_TOOLS/apksigner" verify --verbose --min-sdk-version 24 "$SIGNED"
+"$BUILD_TOOLS/aapt2" dump badging "$SIGNED" | head -n 30
+echo "SUCCESS: $SIGNED ($(du -h "$SIGNED" | cut -f1))"

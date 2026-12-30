@@ -1,0 +1,148 @@
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:8.12.0'
+    }
+}
+
+repositories {
+    google()
+    mavenCentral()
+}
+
+apply plugin: 'com.android.application'
+
+ext {
+    abi = System.getenv('ANDROID_ABI') ?: 'arm64-v8a'
+    ndkpath = System.getenv('ANDROID_NDK_ROOT') ?: ''
+    installPrefix = System.getenv('KDENLIVE_INSTALL_PREFIX') ?: ''
+    mltPrefix = System.getenv('MLT_INSTALL_PREFIX') ?: installPrefix
+    ffmpegPrefix = System.getenv('FFMPEG_INSTALL_PREFIX') ?: installPrefix
+}
+
+// Krita-style plugin rename so Android extracts MLT plugins into nativeLibraryDir.
+tasks.register('copyMltPlugins', Copy) {
+    onlyIf { mltPrefix && file("$mltPrefix/lib/mlt-7").exists() }
+    from "$mltPrefix/lib/mlt-7"
+    into "libs/$abi"
+    include "*.so"
+    rename('^libmlt(.*).so$', 'lib_mltplugin_$1.so')
+}
+
+tasks.register('copyExtraMltFiles', Copy) {
+    onlyIf { mltPrefix && file("$mltPrefix/share/mlt-7").exists() }
+    from "$mltPrefix/share/mlt-7"
+    into 'assets/mlt-7'
+    include '**'
+}
+
+tasks.register('copyFfmpegLibs', Copy) {
+    onlyIf { ffmpegPrefix && file("$ffmpegPrefix/lib").exists() }
+    from "$ffmpegPrefix/lib"
+    into "libs/$abi"
+    include "*.so"
+}
+
+tasks.register('copyMltCoreLibs', Copy) {
+    onlyIf { mltPrefix && file("$mltPrefix/lib").exists() }
+    from "$mltPrefix/lib"
+    into "libs/$abi"
+    exclude "mlt-7/**"
+    include "*.so"
+}
+
+tasks.register('copyMeltExecutable', Copy) {
+    onlyIf { mltPrefix && file("$mltPrefix/bin/melt-7").exists() }
+    from "$mltPrefix/bin"
+    into "libs/$abi"
+    include "melt-7"
+    rename('^melt-7$', 'libmelt.so')
+}
+
+tasks.register('copyKdenliveAssets', Copy) {
+    onlyIf { installPrefix && file("$installPrefix/share").exists() }
+    from("$installPrefix/share") {
+        include "kdenlive/**"
+        include "kxmlgui5/**"
+        include "icons/**"
+    }
+    into 'assets/'
+}
+
+android {
+    namespace = "com.anything.kdenlive"
+    compileSdk = 36
+    buildToolsVersion = "36.0.0"
+
+    if (ndkpath) {
+        ndkPath = ndkpath
+    }
+
+    defaultConfig {
+        applicationId = "com.anything.kdenlive"
+        minSdk = 28
+        targetSdk = 36
+        versionCode = (System.getenv('KDENLIVE_VERSION_CODE') ?: '270370').toInteger()
+        versionName = System.getenv('KDENLIVE_VERSION_NAME') ?: '27.03.70-android'
+        ndk {
+            abiFilters abi
+        }
+    }
+
+    signingConfigs {
+        release {
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
+            def ks = System.getenv('KDENLIVE_KEYSTORE')
+            if (ks && file(ks).exists()) {
+                storeFile = file(ks)
+                storePassword = System.getenv('KDENLIVE_KEYSTORE_PASSWORD') ?: 'android'
+                keyAlias = System.getenv('KDENLIVE_KEY_ALIAS') ?: 'kdenliveandroid'
+                keyPassword = System.getenv('KDENLIVE_KEY_PASSWORD') ?: storePassword
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (signingConfigs.release.storeFile != null) {
+                signingConfig = signingConfigs.release
+            }
+        }
+        debug {
+            applicationIdSuffix ".debug"
+        }
+    }
+
+    packagingOptions {
+        jniLibs {
+            useLegacyPackaging = true
+            pickFirsts += ['**/*.so']
+        }
+    }
+
+    sourceSets {
+        main {
+            manifest.srcFile 'AndroidManifest.xml'
+            java.srcDirs = ['src', 'java']
+            res.srcDirs = ['res']
+            assets.srcDirs = ['assets']
+            jniLibs.srcDirs = ['libs', 'lib']
+        }
+    }
+
+    androidResources {
+        ignoreAssetsPattern '!.foajasoie'
+    }
+
+    lint {
+        abortOnError false
+    }
+
+    preBuild.dependsOn(copyMltPlugins, copyExtraMltFiles, copyFfmpegLibs, copyMltCoreLibs, copyMeltExecutable, copyKdenliveAssets)
+}

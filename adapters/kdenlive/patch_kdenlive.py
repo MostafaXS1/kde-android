@@ -1,0 +1,340 @@
+#!/usr/bin/env python3
+"""Idempotent Android + GPU rendering patches for KDE Kdenlive:
+1. src/main.cpp:
+   - Use Qt::AA_UseOpenGLES + OpenGL ES 3.0 QSurfaceFormat on Q_OS_ANDROID (not desktop GL).
+   - Register JVM with FFmpeg av_jni_set_java_vm() for hardware MediaCodec decode/encode.
+   - Default MLT_AVFORMAT_HWACCEL=mediacodec on Android.
+2. src/monitor/openglvideowidget.cpp:
+   - Replace per-frame glDeleteTextures/glGenTextures/glTexImage2D with persistent GPU textures
+     updated via glTexSubImage2D (reallocating only when dimensions/interpolation change).
+   - Add BT.2020 colorspace matrix alongside BT.601 and BT.709 in the GLSL ES fragment shader.
+3. src/mltconnection.cpp:
+   - Resolve libmelt.so from nativeLibraryDir on Android and never exit(0) on modal melt prompts.
+4. src/CMakeLists.txt:
+   - Guard all_qmllint dependency when cross-compiling for Android.
+"""
+
+from pathlib import Path
+import sys
+
+
+def patch_main_cpp(path: Path) -> None:
+    text = path.read_text(encoding="utf-8")
+    if "KDENLIVE_ANDROID_GLES_MEDIACODEC" in text:
+        print("kdenlive src/main.cpp: already patched")
+        return
+
+    include_anchor = 'extern "C" {\n#include <libavutil/avutil.h>\n}'
+    if include_anchor not in text:
+        # Try with leading space as seen in upstream main.cpp
+        include_anchor = ' extern "C" {\n#include <libavutil/avutil.h>\n }'
+    if include_anchor not in text:
+        raise SystemExit("ERROR: Kdenlive src/main.cpp libavutil include anchor not found")
+
+    text = text.replace(
+        include_anchor,
+        include_anchor
+        + """
+#ifdef Q_OS_ANDROID
+#include <QJniEnvironment>
+#include <QSurfaceFormat>
+extern "C" {
+#include <libavcodec/jni.h>
+}
+#endif""",
+        1,
+    )
+
+    gl_anchor = """#if defined(Q_OS_WIN)
+    QQuickWindow::setGraphicsApi(QSGRendererInterface::Direct3D11);
+#elif defined(Q_OS_MACOS)
+    QQuickWindow::setGraphicsApi(QSGRendererInterface::Metal);
+#else
+    QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
+    QCoreApplication::setAttribute(Qt::AA_UseDesktopOpenGL, true);
+#endif"""
+    if gl_anchor not in text:
+        raise SystemExit("ERROR: Kdenlive src/main.cpp graphics API anchor not found")
+
+    gl_replacement = """#if defined(Q_OS_WIN)
+    QQuickWindow::setGraphicsApi(QSGRendererInterface::Direct3D11);
+#elif defined(Q_OS_MACOS)
+    QQuickWindow::setGraphicsApi(QSGRendererInterface::Metal);
+#elif defined(Q_OS_ANDROID)
+    // KDENLIVE_ANDROID_GLES_MEDIACODEC
+    QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
+    QCoreApplication::setAttribute(Qt::AA_UseOpenGLES, true);
+    {
+        QSurfaceFormat fmt;
+        fmt.setRenderableType(QSurfaceFormat::OpenGLES);
+        fmt.setVersion(3, 0);
+        fmt.setDepthBufferSize(0);
+        fmt.setStencilBufferSize(8);
+        QSurfaceFormat::setDefaultFormat(fmt);
+    }
+    if (JavaVM *jvm = QJniEnvironment::javaVM()) {
+        av_jni_set_java_vm(jvm, nullptr);
+    }
+    if (!qEnvironmentVariableIsSet("MLT_AVFORMAT_HWACCEL")) {
+        qputenv("MLT_AVFORMAT_HWACCEL", "mediacodec");
+    }
+    qputenv("QT_ANDROID_DISABLE_ACCESSIBILITY", "1");
+#else
+    QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
+    QCoreApplication::setAttribute(Qt::AA_UseDesktopOpenGL, true);
+#endif"""
+    text = text.replace(gl_anchor, gl_replacement, 1)
+    path.write_text(text, encoding="utf-8")
+    print("kdenlive src/main.cpp: OpenGL ES 3.0 + MediaCodec JVM bridge patched")
+
+
+def patch_opengl_video_widget(path: Path) -> None:
+    text = path.read_text(encoding="utf-8")
+    if "KDENLIVE_ANDROID_PERSISTENT_TEX" in text:
+        print("kdenlive openglvideowidget.cpp: already patched")
+        return
+
+    # 1. Add BT.2020 alongside BT.601 and BT.709 in the fragment shader.
+    shader_old = """                                      "  } else {"                      // ITU-R 709
+                                      "    coefficients = mat3("
+                                      "      1.1643,  1.1643,  1.1643," // column 1
+                                      "      0.0,   -0.213,  2.112,"  // column 2
+                                      "      1.793, -0.533,  0.0);"   // column 3
+                                      "  }" """
+    # Trim trailing space from literal search
+    shader_old = shader_old.rstrip()
+    if shader_old in text:
+        shader_new = """                                      "  } else if (colorspace == 2020) {" // ITU-R BT.2020
+                                      "    coefficients = mat3("
+                                      "      1.1643,  1.1643,  1.1643," // column 1
+                                      "      0.0,   -0.1873, 2.1418," // column 2
+                                      "      1.6787, -0.6504, 0.0);"  // column 3
+                                      "  } else {"                      // ITU-R 709
+                                      "    coefficients = mat3("
+                                      "      1.1643,  1.1643,  1.1643," // column 1
+                                      "      0.0,   -0.213,  2.112,"  // column 2
+                                      "      1.793, -0.533,  0.0);"   // column 3
+                                      "  }" """.rstrip()
+        text = text.replace(shader_old, shader_new, 1)
+    else:
+        print("warning: BT.709 shader block changed; skipping BT.2020 addition")
+
+    # 2. Persistent texture reuse (glTexSubImage2D instead of delete+gen+alloc every frame).
+    upload_old = """static void uploadTextures(QOpenGLContext *context, const SharedFrame &frame, GLuint texture[], bool nearestNeighborInterpolation)
+{
+    int width = frame.get_image_width();
+    int height = frame.get_image_height();
+    const uint8_t *image = frame.get_image(mlt_image_yuv420p);
+    QOpenGLFunctions *f = context->functions();
+
+    // The planes of pixel data may not be a multiple of the default 4 bytes.
+    f->glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+
+    // Upload each plane of YUV to a texture.
+    if (texture[0]) f->glDeleteTextures(3, texture);
+    check_error(f);
+    f->glGenTextures(3, texture);
+    check_error(f);
+    int interpolation = nearestNeighborInterpolation ? GL_NEAREST : GL_LINEAR;
+
+    f->glBindTexture(GL_TEXTURE_2D, texture[0]);
+    check_error(f);
+    f->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, interpolation);
+    check_error(f);
+    f->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, interpolation);
+    check_error(f);
+    f->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    check_error(f);
+    f->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    check_error(f);
+    f->glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE, width, height, 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, image);
+    check_error(f);
+
+    f->glBindTexture(GL_TEXTURE_2D, texture[1]);
+    check_error(f);
+    f->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, interpolation);
+    check_error(f);
+    f->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, interpolation);
+    check_error(f);
+    f->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    check_error(f);
+    f->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    check_error(f);
+    f->glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE, width / 2, height / 2, 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, image + width * height);
+    check_error(f);
+
+    f->glBindTexture(GL_TEXTURE_2D, texture[2]);
+    check_error(f);
+    f->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, interpolation);
+    check_error(f);
+    f->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, interpolation);
+    check_error(f);
+    f->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    check_error(f);
+    f->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    check_error(f);
+    f->glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE, width / 2, height / 2, 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, image + width * height + width / 2 * height / 2);
+    check_error(f);
+    // Restore the default pixel alignment .
+    f->glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+}"""
+
+    upload_new = """// KDENLIVE_ANDROID_PERSISTENT_TEX
+// Reuse persistent Y/U/V GPU textures across frames with glTexSubImage2D instead of
+// deleting and reallocating 3 textures every frame (major win on Adreno/Mali GPUs).
+struct TexAllocCache {
+    int width = 0;
+    int height = 0;
+    int interp = -1;
+};
+
+static void uploadTextures(QOpenGLContext *context, const SharedFrame &frame, GLuint texture[], bool nearestNeighborInterpolation)
+{
+    const int width = frame.get_image_width();
+    const int height = frame.get_image_height();
+    if (width <= 0 || height <= 0) {
+        return;
+    }
+    const uint8_t *image = frame.get_image(mlt_image_yuv420p);
+    if (!image) {
+        return;
+    }
+    QOpenGLFunctions *f = context->functions();
+    const int interpolation = nearestNeighborInterpolation ? GL_NEAREST : GL_LINEAR;
+
+    static thread_local TexAllocCache s_cache[2];
+    static thread_local GLuint s_cacheId[2] = {0, 0};
+    int slot = -1;
+    for (int s = 0; s < 2; ++s) {
+        if (texture[0] && s_cacheId[s] == texture[0]) {
+            slot = s;
+            break;
+        }
+    }
+    const bool needsAlloc = (!texture[0]) || (slot < 0)
+        || (s_cache[slot].width != width) || (s_cache[slot].height != height);
+    const bool needsParams = needsAlloc || (slot >= 0 && s_cache[slot].interp != interpolation);
+
+    f->glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+
+    if (!texture[0]) {
+        f->glGenTextures(3, texture);
+        check_error(f);
+        slot = 0;
+        s_cacheId[slot] = texture[0];
+    } else if (slot < 0) {
+        slot = (s_cacheId[0] == 0) ? 0 : 1;
+        s_cacheId[slot] = texture[0];
+    }
+
+    const int cw = width / 2;
+    const int ch = height / 2;
+    const uint8_t *planes[3] = {
+        image,
+        image + width * height,
+        image + width * height + cw * ch,
+    };
+    const int widths[3] = {width, cw, cw};
+    const int heights[3] = {height, ch, ch};
+
+    for (int i = 0; i < 3; ++i) {
+        f->glBindTexture(GL_TEXTURE_2D, texture[i]);
+        check_error(f);
+        if (needsParams) {
+            f->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, interpolation);
+            f->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, interpolation);
+            f->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            f->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        }
+        if (needsAlloc) {
+            f->glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE, widths[i], heights[i], 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, planes[i]);
+        } else {
+            f->glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, widths[i], heights[i], GL_LUMINANCE, GL_UNSIGNED_BYTE, planes[i]);
+        }
+        check_error(f);
+    }
+    s_cache[slot] = {width, height, interpolation};
+    f->glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+}"""
+    if upload_old not in text:
+        raise SystemExit("ERROR: Kdenlive openglvideowidget.cpp uploadTextures anchor not found")
+    text = text.replace(upload_old, upload_new, 1)
+    path.write_text(text, encoding="utf-8")
+    print("kdenlive openglvideowidget.cpp: persistent GL textures + BT.2020 patched")
+
+
+def patch_mlt_connection(path: Path) -> None:
+    text = path.read_text(encoding="utf-8")
+    if "KDENLIVE_ANDROID_MLT_PATHS" in text:
+        print("kdenlive src/mltconnection.cpp: already patched")
+        return
+
+    anchor = "QString MltConnection::locateMeltExe(const QString &profilePath)\n{"
+    if anchor not in text:
+        raise SystemExit("ERROR: Kdenlive src/mltconnection.cpp locateMeltExe anchor not found")
+    text = text.replace(
+        anchor,
+        anchor
+        + """
+#ifdef Q_OS_ANDROID
+    // KDENLIVE_ANDROID_MLT_PATHS: executables live as lib*.so in nativeLibraryDir.
+    const QString androidMelt = qApp->applicationDirPath() + QStringLiteral("/libmelt.so");
+    if (QFile::exists(androidMelt)) {
+        return androidMelt;
+    }
+    qWarning() << "libmelt.so not found in nativeLibraryDir; continuing without external melt";
+    return QString();
+#endif""",
+        1,
+    )
+
+    dialog_guard = """    if (!qEnvironmentVariableIsSet("MLT_TESTS")) {
+        // Cannot find the MLT profiles, ask user for location"""
+    if dialog_guard in text:
+        text = text.replace(
+            dialog_guard,
+            """#ifndef Q_OS_ANDROID
+    if (!qEnvironmentVariableIsSet("MLT_TESTS")) {
+        // Cannot find the MLT profiles, ask user for location""",
+            1,
+        )
+        end_guard = """    } else {
+        qWarning() << "Not asking user for MLT profil path, because we are in a test environment";
+        return;
+    }"""
+        if end_guard in text:
+            text = text.replace(end_guard, end_guard + "\n#endif", 1)
+
+    path.write_text(text, encoding="utf-8")
+    print("kdenlive src/mltconnection.cpp: Android libmelt.so & modal guard patched")
+
+
+def patch_src_cmake(path: Path) -> None:
+    text = path.read_text(encoding="utf-8")
+    target_line = "add_dependencies(kdenlive all_qmllint)"
+    if target_line in text and "if(NOT ANDROID)\n    add_dependencies(kdenlive all_qmllint)" not in text:
+        text = text.replace(
+            target_line,
+            "if(NOT ANDROID)\n    add_dependencies(kdenlive all_qmllint)\nendif()",
+            1,
+        )
+        path.write_text(text, encoding="utf-8")
+        print("kdenlive src/CMakeLists.txt: guarded all_qmllint for Android")
+    else:
+        print("kdenlive src/CMakeLists.txt: all_qmllint already guarded")
+
+
+def main() -> int:
+    if len(sys.argv) != 2:
+        print("Usage: patch_kdenlive.py <kdenlive-source-dir>", file=sys.stderr)
+        return 2
+    root = Path(sys.argv[1])
+    patch_main_cpp(root / "src/main.cpp")
+    patch_opengl_video_widget(root / "src/monitor/openglvideowidget.cpp")
+    patch_mlt_connection(root / "src/mltconnection.cpp")
+    patch_src_cmake(root / "src/CMakeLists.txt")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

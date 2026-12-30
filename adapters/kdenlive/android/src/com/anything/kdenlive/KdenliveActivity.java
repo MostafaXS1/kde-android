@@ -1,0 +1,206 @@
+package com.anything.kdenlive;
+
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.res.AssetManager;
+import android.media.MediaCodecInfo;
+import android.media.MediaCodecList;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.system.Os;
+import android.util.Log;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.List;
+
+import org.qtproject.qt.android.bindings.QtActivity;
+
+/**
+ * Qt6 Activity host for Kdenlive Android, modeled on Krita's official Android port.
+ * Configures MLT/XDG/Fontconfig/MediaCodec env vars before native libraries load,
+ * extracts bundled MLT profiles and Kdenlive assets once per version, and enables
+ * sticky immersive mode for tablet/phone editing.
+ */
+public class KdenliveActivity extends QtActivity {
+    private static final String TAG = "KdenliveAndroid";
+    private static final String PREFS = "kdenlive_assets";
+    private static final String KEY_ASSETS_VERSION = "extracted_version";
+    private static final String[] ASSET_ROOTS = {"mlt-7", "kdenlive", "etc", "kxmlgui5", "icons"};
+
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        try {
+            extractAssetsIfNeeded();
+            configureEnvironment();
+            logMediaCodecCapabilities();
+        } catch (Throwable t) {
+            Log.e(TAG, "Pre-init failed", t);
+        }
+
+        Intent intent = getIntent();
+        if (intent != null && intent.getData() != null) {
+            intent.putExtra("applicationArguments", intent.getData().toString());
+        }
+
+        super.onCreate(savedInstanceState);
+        applyImmersiveMode();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            applyImmersiveMode();
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (intent != null && intent.getData() != null) {
+            Uri uri = intent.getData();
+            Log.i(TAG, "Received intent URI: " + uri);
+        }
+    }
+
+    private void configureEnvironment() throws Exception {
+        File filesDir = getFilesDir();
+        File cacheDir = getCacheDir();
+        String nativeLibDir = getApplicationInfo().nativeLibraryDir;
+        File mltData = new File(filesDir, "mlt-7");
+        File mltProfiles = new File(mltData, "profiles");
+        File mltPresets = new File(mltData, "presets");
+
+        Os.setenv("HOME", filesDir.getAbsolutePath(), true);
+        Os.setenv("TMPDIR", cacheDir.getAbsolutePath(), true);
+        Os.setenv("XDG_DATA_HOME", new File(filesDir, "share").getAbsolutePath(), true);
+        Os.setenv("XDG_CONFIG_HOME", new File(filesDir, "config").getAbsolutePath(), true);
+        Os.setenv("XDG_CACHE_HOME", cacheDir.getAbsolutePath(), true);
+        Os.setenv("XDG_DATA_DIRS", filesDir.getAbsolutePath(), true);
+
+        // MLT locates plugins in nativeLibraryDir (renamed lib_mltplugin_*.so, Krita convention).
+        Os.setenv("MLT_REPOSITORY", nativeLibDir, true);
+        Os.setenv("MLT_DATA", mltData.getAbsolutePath(), true);
+        Os.setenv("MLT_PROFILES_PATH", mltProfiles.getAbsolutePath(), true);
+        Os.setenv("MLT_PRESETS_PATH", mltPresets.getAbsolutePath(), true);
+        Os.setenv("MLT_REPOSITORY_DENY", "libmltqt:libmltglaxnimate", true);
+
+        // Enable Android hardware video decoding by default via our patched MLT avformat producer.
+        Os.setenv("MLT_AVFORMAT_HWACCEL", "mediacodec", false);
+        Os.setenv("MLT_NO_VDPAU", "1", true);
+
+        // Ensure fontconfig points at extracted config when present.
+        File fontsConf = new File(filesDir, "etc/fonts/fonts.conf");
+        if (fontsConf.isFile()) {
+            Os.setenv("FONTCONFIG_FILE", fontsConf.getAbsolutePath(), true);
+        }
+        Log.i(TAG, "Configured MLT_REPOSITORY=" + nativeLibDir + " MLT_DATA=" + mltData);
+    }
+
+    private void extractAssetsIfNeeded() {
+        String versionTag = getPackageVersionTag();
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        if (versionTag.equals(prefs.getString(KEY_ASSETS_VERSION, ""))
+                && new File(getFilesDir(), "mlt-7/profiles").isDirectory()) {
+            return;
+        }
+        AssetManager assets = getAssets();
+        for (String root : ASSET_ROOTS) {
+            try {
+                copyAssetTree(assets, root, new File(getFilesDir(), root));
+            } catch (IOException e) {
+                Log.w(TAG, "Asset root missing or skipped: " + root + " (" + e.getMessage() + ")");
+            }
+        }
+        prefs.edit().putString(KEY_ASSETS_VERSION, versionTag).apply();
+        Log.i(TAG, "Extracted Kdenlive/MLT assets for version " + versionTag);
+    }
+
+    private void copyAssetTree(AssetManager assets, String assetPath, File outFile) throws IOException {
+        String[] children = assets.list(assetPath);
+        if (children != null && children.length > 0) {
+            if (!outFile.isDirectory() && !outFile.mkdirs()) {
+                throw new IOException("Cannot create directory " + outFile);
+            }
+            for (String child : children) {
+                copyAssetTree(assets, assetPath + "/" + child, new File(outFile, child));
+            }
+            return;
+        }
+        File parent = outFile.getParentFile();
+        if (parent != null && !parent.isDirectory()) {
+            parent.mkdirs();
+        }
+        try (InputStream in = assets.open(assetPath);
+             OutputStream out = new FileOutputStream(outFile)) {
+            byte[] buf = new byte[64 * 1024];
+            int n;
+            while ((n = in.read(buf)) != -1) {
+                out.write(buf, 0, n);
+            }
+        }
+    }
+
+    private String getPackageVersionTag() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName + "_" +
+                    getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode();
+        } catch (Throwable ignored) {
+            return "1";
+        }
+    }
+
+    private void logMediaCodecCapabilities() {
+        try {
+            MediaCodecList list = new MediaCodecList(MediaCodecList.REGULAR_CODECS);
+            List<String> hwDec = new ArrayList<>();
+            List<String> hwEnc = new ArrayList<>();
+            for (MediaCodecInfo info : list.getCodecInfos()) {
+                boolean hw = Build.VERSION.SDK_INT >= 29
+                        ? info.isHardwareAccelerated()
+                        : !info.getName().startsWith("OMX.google.");
+                if (!hw) continue;
+                for (String mime : info.getSupportedTypes()) {
+                    if (!mime.startsWith("video/")) continue;
+                    if (info.isEncoder()) hwEnc.add(info.getName() + ":" + mime);
+                    else hwDec.add(info.getName() + ":" + mime);
+                }
+            }
+            Log.i(TAG, "Hardware video decoders=" + hwDec.size() + " encoders=" + hwEnc.size());
+        } catch (Throwable t) {
+            Log.w(TAG, "MediaCodec probe failed", t);
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void applyImmersiveMode() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                WindowInsetsController ctrl = getWindow().getInsetsController();
+                if (ctrl != null) {
+                    ctrl.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+                    ctrl.setSystemBarsBehavior(
+                            WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                }
+            } else {
+                getWindow().getDecorView().setSystemUiVisibility(
+                        View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                                | View.SYSTEM_UI_FLAG_FULLSCREEN);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+}
