@@ -57,6 +57,9 @@ public class KdenliveActivity extends QtActivity {
 
         super.onCreate(savedInstanceState);
         applyImmersiveMode();
+        // QtActivity resets window insets after surface creation; re-apply immersive mode once settled.
+        getWindow().getDecorView().postDelayed(this::applyImmersiveMode, 800);
+        getWindow().getDecorView().postDelayed(this::applyImmersiveMode, 2500);
     }
 
     @Override
@@ -64,6 +67,7 @@ public class KdenliveActivity extends QtActivity {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) {
             applyImmersiveMode();
+            getWindow().getDecorView().postDelayed(this::applyImmersiveMode, 300);
         }
     }
 

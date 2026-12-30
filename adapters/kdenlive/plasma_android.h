@@ -473,7 +473,6 @@ public:
         setObjectName(QStringLiteral("plasmaPopupOverlay"));
         setAttribute(Qt::WA_StyledBackground, true);
         setAttribute(Qt::WA_NoMousePropagation, true);
-        setAttribute(Qt::WA_AcceptTouchEvents, true);
         setAutoFillBackground(false);
         setGeometry(host->rect());
         hide();
@@ -516,19 +515,6 @@ protected:
     void wheelEvent(QWheelEvent *event) override
     {
         event->accept();
-    }
-
-    bool event(QEvent *ev) override
-    {
-        switch (ev->type()) {
-        case QEvent::TouchBegin:
-        case QEvent::TouchUpdate:
-        case QEvent::TouchEnd:
-            ev->accept();
-            return true;
-        default:
-            return QWidget::event(ev);
-        }
     }
 };
 
@@ -712,6 +698,15 @@ public:
             }
             syncTitle();
             positionGrip();
+            if (m_content) {
+                QWidget *fw = m_content->focusWidget();
+                if (!fw) {
+                    fw = m_content.data();
+                }
+                if (fw && (!QApplication::focusWidget() || !isAncestorOf(QApplication::focusWidget()))) {
+                    fw->setFocus(Qt::ActiveWindowFocusReason);
+                }
+            }
             update();
             qInfo() << "PlasmaPopupWM post-layout:"
                     << "class=" << (m_content ? m_content->metaObject()->className() : "<null>")
@@ -1052,18 +1047,17 @@ protected:
             }
         } else if (event->type() == QEvent::KeyPress) {
             auto *ke = static_cast<QKeyEvent *>(event);
-            if ((ke->key() == Qt::Key_Escape || ke->key() == Qt::Key_Back) && !QApplication::activePopupWidget()) {
-                for (auto it = m_overlays.begin(); it != m_overlays.end(); ++it) {
-                    if (PlasmaPopupOverlay *overlay = it.value().data()) {
-                        if (PlasmaWindowFrame *top = overlay->topFrame()) {
-                            if (ke->key() == Qt::Key_Back) {
-                                m_swallowNextBackRelease = true;
-                            }
-                            top->closePopup();
-                            return true;
-                        }
-                    }
+            PlasmaWindowFrame *top = activeTopFrame();
+            if ((ke->key() == Qt::Key_Escape || ke->key() == Qt::Key_Back) && !QApplication::activePopupWidget() && top) {
+                if (ke->key() == Qt::Key_Back) {
+                    m_swallowNextBackRelease = true;
                 }
+                top->closePopup();
+                return true;
+            }
+            // Prevent keyboard shortcuts/text from leaking into MainWindow behind a modal frame.
+            if (top && !QApplication::activePopupWidget() && w != top && !top->isAncestorOf(w)) {
+                return true;
             }
         } else if (event->type() == QEvent::KeyRelease) {
             auto *ke = static_cast<QKeyEvent *>(event);
@@ -1089,16 +1083,21 @@ protected:
     }
 
 private:
-    bool hasVisibleFrame() const
+    PlasmaWindowFrame *activeTopFrame() const
     {
         for (auto it = m_overlays.begin(); it != m_overlays.end(); ++it) {
             if (PlasmaPopupOverlay *overlay = it.value().data()) {
-                if (overlay->topFrame()) {
-                    return true;
+                if (PlasmaWindowFrame *top = overlay->topFrame()) {
+                    return top;
                 }
             }
         }
-        return false;
+        return nullptr;
+    }
+
+    bool hasVisibleFrame() const
+    {
+        return activeTopFrame() != nullptr;
     }
 
     QMainWindow *findVisibleMainWindow() const

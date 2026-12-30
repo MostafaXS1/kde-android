@@ -512,6 +512,33 @@ def patch_clipcreationdialog_cpp(path: Path) -> None:
         print("kdenlive src/dialogs/clipcreationdialog.cpp: already patched")
         return
 
+    folder_anchor = """    QString clipFolder = KRecentDirs::dir(QStringLiteral(":KdenliveClipFolder"));
+    if (!QFileInfo::exists(clipFolder)) {
+        clipFolder = QStandardPaths::writableLocation(QStandardPaths::MoviesLocation);
+    }"""
+    if folder_anchor in text:
+        text = text.replace(
+            folder_anchor,
+            """    QString clipFolder = KRecentDirs::dir(QStringLiteral(":KdenliveClipFolder"));
+    if (!QFileInfo::exists(clipFolder)) {
+        clipFolder = QStandardPaths::writableLocation(QStandardPaths::MoviesLocation);
+    }
+#ifdef Q_OS_ANDROID
+    if (!QFileInfo::exists(clipFolder) || clipFolder.startsWith(QLatin1String("/data/"))) {
+        for (const QString &cand : {QStringLiteral("/storage/emulated/0/Movies"),
+                                    QStringLiteral("/storage/emulated/0/Download"),
+                                    QStringLiteral("/storage/emulated/0/DCIM"),
+                                    QStringLiteral("/storage/emulated/0")}) {
+            if (QDir(cand).exists()) {
+                clipFolder = cand;
+                break;
+            }
+        }
+    }
+#endif""",
+            1,
+        )
+
     anchor = """    dlg->winId(); // Make sure window gets created before getting the handle
     QWindow *handle = dlg->windowHandle();
     if ((handle != nullptr) && conf->hasGroup("FileDialogSize")) {
