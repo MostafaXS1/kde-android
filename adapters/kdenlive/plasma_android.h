@@ -863,7 +863,7 @@ protected:
         }
 
         if (event->type() == QEvent::Resize && qobject_cast<QMainWindow *>(w)) {
-            if (auto *overlay = m_overlays.value(w)) {
+            if (PlasmaPopupOverlay *overlay = m_overlays.value(w).data()) {
                 overlay->syncGeometry();
                 for (const auto &f : overlay->frames) {
                     if (f) {
@@ -875,7 +875,7 @@ protected:
             auto *ke = static_cast<QKeyEvent *>(event);
             if (ke->key() == Qt::Key_Escape || ke->key() == Qt::Key_Back) {
                 for (auto it = m_overlays.begin(); it != m_overlays.end(); ++it) {
-                    if (PlasmaPopupOverlay *overlay = it.value()) {
+                    if (PlasmaPopupOverlay *overlay = it.value().data()) {
                         if (PlasmaWindowFrame *top = overlay->topFrame()) {
                             top->closePopup();
                             return true;
@@ -884,12 +884,12 @@ protected:
                 }
             }
         } else if (event->type() == QEvent::WindowTitleChange || event->type() == QEvent::WindowIconChange) {
-            if (auto *frame = m_frames.value(w)) {
+            if (PlasmaWindowFrame *frame = m_frames.value(w).data()) {
                 frame->syncTitle();
             }
         } else if (event->type() == QEvent::Hide || event->type() == QEvent::Close) {
             if (!w->property("_plasma_wm_wrapping").toBool()) {
-                if (auto *frame = m_frames.take(w)) {
+                if (PlasmaWindowFrame *frame = m_frames.take(w).data()) {
                     frame->dismissFrame();
                 }
             }
@@ -920,7 +920,7 @@ private:
 
     PlasmaPopupOverlay *overlayFor(QMainWindow *mw)
     {
-        if (auto *existing = m_overlays.value(mw)) {
+        if (PlasmaPopupOverlay *existing = m_overlays.value(mw).data()) {
             return existing;
         }
         auto *overlay = new PlasmaPopupOverlay(mw);
@@ -938,7 +938,7 @@ private:
             return;
         }
         const Qt::WindowType type = w->windowType();
-        if (type == Qt::Popup || type == Qt::ToolTip || type == Qt::SplashScreen || type == Qt::SubWindow || type == Qt::Desktop) {
+        if (type == Qt::Popup || type == Qt::ToolTip || type == Qt::SplashScreen || type == Qt::SubWindow) {
             return;
         }
         const bool isManagedType = (qobject_cast<QDialog *>(w) != nullptr) || type == Qt::Dialog || type == Qt::Tool;
