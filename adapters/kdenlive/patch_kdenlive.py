@@ -38,6 +38,7 @@ def patch_main_cpp(path: Path) -> None:
 #ifdef Q_OS_ANDROID
 #include <QJniEnvironment>
 #include <QSurfaceFormat>
+#include "plasma_android.h"
 extern "C" {
 #include <libavcodec/jni.h>
 }
@@ -92,6 +93,28 @@ extern "C" {
         QQuickStyle::setStyle(QStringLiteral("Basic"));
 #else
         QQuickStyle::setStyle(QStringLiteral("org.kde.desktop"));
+#endif""",
+            1,
+        )
+
+    icon_anchor = "    KIconTheme::initTheme();"
+    if icon_anchor in text and "setupIconThemePaths" not in text:
+        text = text.replace(
+            icon_anchor,
+            """#ifdef Q_OS_ANDROID
+    kdenlive_android::setupIconThemePaths();
+#endif
+    KIconTheme::initTheme();""",
+            1,
+        )
+
+    wm_anchor = "    KStyleManager::initStyle();"
+    if wm_anchor in text and "setupPlasmaAndPopupWM" not in text:
+        text = text.replace(
+            wm_anchor,
+            """    KStyleManager::initStyle();
+#ifdef Q_OS_ANDROID
+    kdenlive_android::setupPlasmaAndPopupWM(app);
 #endif""",
             1,
         )

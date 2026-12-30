@@ -98,6 +98,14 @@ public class KdenliveActivity extends QtActivity {
         Os.setenv("MLT_AVFORMAT_HWACCEL", "mediacodec", false);
         Os.setenv("MLT_NO_VDPAU", "1", true);
         Os.setenv("QT_QUICK_CONTROLS_STYLE", "Basic", true);
+        // Apply KDE Plasma 6 Breeze Dark palette to QtQuick Controls (Splash screen / QML dialogs).
+        File qqcConf = new File(filesDir, "qtquickcontrols2.conf");
+        try (FileOutputStream out = new FileOutputStream(qqcConf)) {
+            String conf = "[Controls]\nStyle=Basic\n\n[Universal]\nTheme=Dark\nAccent=#3daee9\n\n[Material]\nTheme=Dark\nAccent=#3daee9\nBackground=#202326\nForeground=#eff0f1\n";
+            out.write(conf.getBytes("UTF-8"));
+            Os.setenv("QT_QUICK_CONTROLS_CONF", qqcConf.getAbsolutePath(), true);
+        } catch (IOException ignored) {
+        }
         File qmlDir = new File(filesDir, "qml");
         if (qmlDir.isDirectory()) {
             Os.setenv("QML2_IMPORT_PATH", qmlDir.getAbsolutePath(), true);

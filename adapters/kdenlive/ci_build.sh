@@ -437,12 +437,25 @@ done
 find "$KDENLIVE_SRC/android-kdenlive/assets/qml/org/kde" -name '*.so' -exec cp -f {} "$KDENLIVE_SRC/android-kdenlive/libs/arm64-v8a/" \; -delete 2>/dev/null || true
 
 # Bundle Breeze icons from Craft if available so editor toolbars render icons cleanly
+echo "=== Checking Craft icon themes ==="
+ls -la "$CRAFT_ROOT/share/icons" 2>/dev/null || echo "No $CRAFT_ROOT/share/icons directory"
+mkdir -p "$KDENLIVE_SRC/android-kdenlive/assets/icons"
 if [[ -d "$CRAFT_ROOT/share/icons" ]]; then
-    mkdir -p "$KDENLIVE_SRC/android-kdenlive/assets/icons"
     for b in "$CRAFT_ROOT/share/icons"/breeze*; do
         [[ -e "$b" ]] && cp -a "$b" "$KDENLIVE_SRC/android-kdenlive/assets/icons/"
     done
 fi
+# If Craft only shipped breeze-icons as .rcc or didn't populate share/icons/breeze, fetch theme metadata/SVGs
+if [[ ! -d "$KDENLIVE_SRC/android-kdenlive/assets/icons/breeze" ]]; then
+    echo "Bundling breeze-icons theme files from KDE v6.33.0..."
+    BI_DIR="$WORK_DIR/breeze-icons-src"
+    rm -rf "$BI_DIR"
+    if git clone --depth=1 --branch v6.33.0 https://invent.kde.org/frameworks/breeze-icons.git "$BI_DIR"; then
+        cp -a "$BI_DIR/icons" "$KDENLIVE_SRC/android-kdenlive/assets/icons/breeze"
+        [[ -d "$BI_DIR/icons-dark" ]] && cp -a "$BI_DIR/icons-dark" "$KDENLIVE_SRC/android-kdenlive/assets/icons/breeze-dark"
+    fi
+fi
+ls -la "$KDENLIVE_SRC/android-kdenlive/assets/icons" 2>/dev/null || true
 
 # Strip debug sections (keeping symbol tables for readable crash backtraces) to shrink APK from ~195MB to ~60MB
 LLVM_STRIP="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
