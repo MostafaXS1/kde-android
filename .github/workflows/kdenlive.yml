@@ -39,8 +39,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .kdenlive-cache
-          key: kdenlive-android-deps-v2-qt611-${{ hashFiles('adapters/kdenlive/build_ffmpeg_mediacodec.sh', 'adapters/kdenlive/build_kddockwidgets.sh', 'adapters/kdenlive/build_mlt.sh', 'adapters/kdenlive/patch_mlt.py', 'adapters/kdenlive/craft.ini') }}
+          key: kdenlive-android-deps-v3-qt611-${{ hashFiles('adapters/kdenlive/build_ffmpeg_mediacodec.sh', 'adapters/kdenlive/build_kddockwidgets.sh', 'adapters/kdenlive/build_kf6_extra.sh', 'adapters/kdenlive/build_mlt.sh', 'adapters/kdenlive/patch_mlt.py', 'adapters/kdenlive/craft.ini') }}
           restore-keys: |
+            kdenlive-android-deps-v3-qt611-
             kdenlive-android-deps-v2-qt611-
             kdenlive-android-deps-v1-qt611-
 

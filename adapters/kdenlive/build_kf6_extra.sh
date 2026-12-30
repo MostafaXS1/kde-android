@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# Cross-compile the 4 KF6 v6.33.0 frameworks that KDE Craft skips on Android
+# (kfilemetadata, knotifyconfig, knewstuff, purpose) plus their small pure-KF6 deps.
+set -Eeuo pipefail
+
+PREFIX="${1:?Usage: build_kf6_extra.sh <install-prefix> <craft-root> <ecm-dir> [work-dir]}"
+CRAFT_ROOT="${2:?}"
+ECM_DIR="${3:?}"
+WORK="${4:-/tmp/kdenlive-kf6-extra-build}"
+KF_TAG="${KF_TAG:-v6.33.0}"
+API="${ANDROID_API:-28}"
+JOBS="$(nproc 2>/dev/null || echo 4)"
+
+NDK="${ANDROID_NDK_ROOT:-${ANDROID_NDK:-}}"
+[[ -n "$NDK" && -d "$NDK" ]] || { echo "ERROR: ANDROID_NDK_ROOT not set" >&2; exit 1; }
+
+QT_HOST_PATH="${QT_HOST_PATH:-/opt/nativetooling}"
+KF6_HOST_TOOLING="${KF6_HOST_TOOLING:-/opt/nativetooling6}"
+HOST_NDK_LIB="$NDK/toolchains/llvm/prebuilt/linux-x86_64/lib"
+
+echo "=== Host KF6 tooling probe ==="
+ls -la "$KF6_HOST_TOOLING/bin" "$KF6_HOST_TOOLING/lib/cmake" 2>/dev/null || true
+KCFG_TARGETS="$(find "$KF6_HOST_TOOLING" "$QT_HOST_PATH" "$CRAFT_ROOT" -maxdepth 6 -name 'KF6ConfigCompilerTargets.cmake' 2>/dev/null | head -n 1 || true)"
+KCFG_ARGS=()
+if [[ -n "$KCFG_TARGETS" ]]; then
+    echo "Found KF6ConfigCompilerTargets.cmake: $KCFG_TARGETS"
+    KCFG_ARGS+=(-D"KCONFIGCOMPILER_PATH=$KCFG_TARGETS")
+fi
+
+# Ordered dependency graph matching container KF6 6.33.0
+PKGS=(
+    attica
+    kpackage
+    syndication
+    kitemmodels
+    prison
+    kirigami
+    kcmutils
+    kfilemetadata
+    knotifyconfig
+    knewstuff
+    purpose
+)
+
+mkdir -p "$PREFIX" "$WORK" "$PREFIX/.stamps"
+
+ALL_OK=1
+for pkg in "${PKGS[@]}"; do
+    if [[ ! -f "$PREFIX/.stamps/${pkg}-${KF_TAG}" ]]; then
+        ALL_OK=0
+        break
+    fi
+done
+if [[ "$ALL_OK" -eq 1 ]]; then
+    echo "All extra KF6 ${KF_TAG} packages already installed in $PREFIX"
+    exit 0
+fi
+
+QT_CMAKE="$CRAFT_ROOT/bin/qt-cmake"
+[[ -x "$QT_CMAKE" ]] || QT_CMAKE="cmake"
+
+export PKG_CONFIG_LIBDIR="$CRAFT_ROOT/lib/pkgconfig:$PREFIX/lib/pkgconfig"
+export PKG_CONFIG_PATH="$PKG_CONFIG_LIBDIR"
+
+for pkg in "${PKGS[@]}"; do
+    STAMP="$PREFIX/.stamps/${pkg}-${KF_TAG}"
+    if [[ -f "$STAMP" ]]; then
+        echo "Skipping already-built $pkg ($KF_TAG)"
+        continue
+    fi
+    echo "=== Building KF6 extra: $pkg ($KF_TAG) ==="
+    SRC="$WORK/${pkg}-src"
+    BLD="$WORK/${pkg}-build"
+    rm -rf "$SRC" "$BLD"
+    git clone --depth=1 --branch "$KF_TAG" "https://invent.kde.org/frameworks/${pkg}.git" "$SRC"
+
+    # Extra per-package flags to avoid optional desktop-only dependencies
+    EXTRA_FLAGS=()
+    case "$pkg" in
+        kfilemetadata)
+            EXTRA_FLAGS+=(-DDISABLE_FFMPEG=ON -DFORCE_DISABLE_POPPLER=ON -DFORCE_DISABLE_TAGLIB=ON -DFORCE_DISABLE_EXIV2=ON -DFORCE_DISABLE_EPUB=ON -DFORCE_DISABLE_MOBI=ON -DFORCE_DISABLE_QPDF=ON)
+            ;;
+        purpose)
+            EXTRA_FLAGS+=(-DKDE_INSTALL_QMLDIR=qml)
+            ;;
+        kirigami|kitemmodels|prison|kcmutils|knewstuff)
+            EXTRA_FLAGS+=(-DKDE_INSTALL_QMLDIR=qml)
+            ;;
+    esac
+
+    "$QT_CMAKE" -G Ninja -S "$SRC" -B "$BLD" \
+        -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+        -DANDROID_ABI=arm64-v8a \
+        -DANDROID_PLATFORM="android-${API}" \
+        -DANDROID_STL=c++_shared \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_INSTALL_PREFIX="$PREFIX" \
+        -DCMAKE_IGNORE_PATH="$HOST_NDK_LIB" \
+        -DCMAKE_PREFIX_PATH="$PREFIX;$CRAFT_ROOT" \
+        -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=BOTH \
+        -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=BOTH \
+        -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=BOTH \
+        -DECM_DIR="$ECM_DIR" \
+        -DQT_HOST_PATH="$QT_HOST_PATH" \
+        -DKF6_HOST_TOOLING="$KF6_HOST_TOOLING" \
+        "${KCFG_ARGS[@]}" \
+        -DBUILD_TESTING=OFF \
+        -DBUILD_QCH=OFF \
+        -DBUILD_EXAMPLES=OFF \
+        -DBUILD_DESIGNERPLUGIN=OFF \
+        -DWITH_DBUS=OFF \
+        -DUSE_DBUS=OFF \
+        -DENABLE_TESTING=OFF \
+        -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-z,max-page-size=16384" \
+        "${EXTRA_FLAGS[@]}"
+
+    cmake --build "$BLD" --parallel "$JOBS"
+    cmake --install "$BLD"
+    touch "$STAMP"
+    echo "Installed $pkg ($KF_TAG)"
+done
+
+echo "All extra KF6 ${KF_TAG} packages installed into $PREFIX"

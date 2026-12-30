@@ -26,6 +26,7 @@ ext {
     mltPrefix = System.getenv('MLT_INSTALL_PREFIX') ?: installPrefix
     ffmpegPrefix = System.getenv('FFMPEG_INSTALL_PREFIX') ?: installPrefix
     kddwPrefix = System.getenv('KDDW_INSTALL_PREFIX') ?: installPrefix
+    kf6ExtraPrefix = System.getenv('KF6_EXTRA_PREFIX') ?: installPrefix
     qtAndroidBase = project.hasProperty('qt5AndroidDir') ? project.property('qt5AndroidDir') :
                     (project.hasProperty('qtAndroidDir') ? project.property('qtAndroidDir') : '')
 }
@@ -33,6 +34,13 @@ ext {
 tasks.register('copyKddwLibs', Copy) {
     onlyIf { kddwPrefix && file("$kddwPrefix/lib").exists() }
     from "$kddwPrefix/lib"
+    into "libs/$abi"
+    include "*.so"
+}
+
+tasks.register('copyKf6ExtraLibs', Copy) {
+    onlyIf { kf6ExtraPrefix && file("$kf6ExtraPrefix/lib").exists() }
+    from "$kf6ExtraPrefix/lib"
     into "libs/$abi"
     include "*.so"
 }
@@ -159,5 +167,5 @@ android {
         abortOnError false
     }
 
-    preBuild.dependsOn(copyMltPlugins, copyExtraMltFiles, copyFfmpegLibs, copyMltCoreLibs, copyMeltExecutable, copyKddwLibs, copyKdenliveAssets)
+    preBuild.dependsOn(copyMltPlugins, copyExtraMltFiles, copyFfmpegLibs, copyMltCoreLibs, copyMeltExecutable, copyKddwLibs, copyKf6ExtraLibs, copyKdenliveAssets)
 }
