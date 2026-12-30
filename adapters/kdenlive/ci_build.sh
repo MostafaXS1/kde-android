@@ -433,7 +433,16 @@ for qroot in "$CRAFT_ROOT/qml/org/kde" "$KF6_EXTRA_PREFIX/qml/org/kde" "$CRAFT_R
     fi
 done
 # Also ensure any QML module plugin .so files found under qml/org/kde are copied to libs/arm64-v8a
-find "$KDENLIVE_SRC/android-kdenlive/assets/qml/org/kde" -name '*.so' -exec cp -f {} "$KDENLIVE_SRC/android-kdenlive/libs/arm64-v8a/" \; 2>/dev/null || true
+# and remove duplicate raw .so copies from assets/ (Android loads .so from nativeLibraryDir).
+find "$KDENLIVE_SRC/android-kdenlive/assets/qml/org/kde" -name '*.so' -exec cp -f {} "$KDENLIVE_SRC/android-kdenlive/libs/arm64-v8a/" \; -delete 2>/dev/null || true
+
+# Bundle Breeze icons from Craft if available so editor toolbars render icons cleanly
+if [[ -d "$CRAFT_ROOT/share/icons" ]]; then
+    mkdir -p "$KDENLIVE_SRC/android-kdenlive/assets/icons"
+    for b in "$CRAFT_ROOT/share/icons"/breeze*; do
+        [[ -e "$b" ]] && cp -a "$b" "$KDENLIVE_SRC/android-kdenlive/assets/icons/"
+    done
+fi
 
 # Strip debug sections (keeping symbol tables for readable crash backtraces) to shrink APK from ~195MB to ~60MB
 LLVM_STRIP="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"

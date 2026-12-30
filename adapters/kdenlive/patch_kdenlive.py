@@ -285,6 +285,35 @@ def patch_mlt_connection(path: Path) -> None:
     anchor = "QString MltConnection::locateMeltExe(const QString &profilePath)\n{"
     if anchor not in text:
         raise SystemExit("ERROR: Kdenlive src/mltconnection.cpp locateMeltExe anchor not found")
+
+    factory_anchor = "    m_repository = std::unique_ptr<Mlt::Repository>(Mlt::Factory::init());"
+    if factory_anchor in text:
+        text = text.replace(
+            factory_anchor,
+            """#ifdef Q_OS_ANDROID
+    // MLT built with RELOCATABLE=ON ignores MLT_REPOSITORY when directory is NULL;
+    // pass nativeLibraryDir explicitly so lib_mltplugin_*.so modules load.
+    const QByteArray mltRepo = qEnvironmentVariableIsSet("MLT_REPOSITORY")
+        ? qgetenv("MLT_REPOSITORY")
+        : qApp->applicationDirPath().toUtf8();
+    m_repository = std::unique_ptr<Mlt::Repository>(Mlt::Factory::init(mltRepo.constData()));
+    if (m_repository) {
+        QScopedPointer<Mlt::Properties> p(m_repository->producers());
+        QScopedPointer<Mlt::Properties> c(m_repository->consumers());
+        QScopedPointer<Mlt::Properties> fl(m_repository->filters());
+        qInfo() << "MLT Android repository:" << mltRepo
+                << "producers=" << (p ? p->count() : -1)
+                << "consumers=" << (c ? c->count() : -1)
+                << "filters=" << (fl ? fl->count() : -1);
+    } else {
+        qCritical() << "MLT Android Factory::init failed for" << mltRepo;
+    }
+#else
+    m_repository = std::unique_ptr<Mlt::Repository>(Mlt::Factory::init());
+#endif""",
+            1,
+        )
+
     text = text.replace(
         anchor,
         anchor
@@ -375,6 +404,59 @@ def patch_splash_cpp(path: Path) -> None:
     print("kdenlive src/dialogs/splash.cpp: empty rootObjects() guard patched")
 
 
+def patch_wizard_cpp(path: Path) -> None:
+    text = path.read_text(encoding="utf-8")
+    if "KDENLIVE_ANDROID_WIZARD" in text:
+        print("kdenlive src/dialogs/wizard.cpp: already patched")
+        return
+
+    render_anchor = """#ifdef Q_OS_WIN
+    kdenliverenderpath = QCoreApplication::applicationDirPath() + QStringLiteral("/kdenlive_render.exe");
+#else
+    kdenliverenderpath = QCoreApplication::applicationDirPath() + QStringLiteral("/kdenlive_render");
+#endif"""
+    if render_anchor in text:
+        text = text.replace(
+            render_anchor,
+            """#ifdef Q_OS_WIN
+    kdenliverenderpath = QCoreApplication::applicationDirPath() + QStringLiteral("/kdenlive_render.exe");
+#elif defined(Q_OS_ANDROID)
+    // KDENLIVE_ANDROID_WIZARD: bundled as libkdenlive_render.so in nativeLibraryDir.
+    kdenliverenderpath = QCoreApplication::applicationDirPath() + QStringLiteral("/libkdenlive_render.so");
+#else
+    kdenliverenderpath = QCoreApplication::applicationDirPath() + QStringLiteral("/kdenlive_render");
+#endif""",
+            1,
+        )
+    else:
+        print("warning: wizard.cpp fixKdenliveRenderPath anchor not found")
+
+    sdl_anchor = """        } else {
+            // SDL module
+            m_errors.append(i18n("<li>Missing MLT module: <b>sdl</b> or <b>rtaudio</b><br/>required for audio output</li>"));
+            m_systemCheckIsOk = false;
+        }"""
+    if sdl_anchor in text:
+        text = text.replace(
+            sdl_anchor,
+            """        } else {
+#ifdef Q_OS_ANDROID
+            m_warnings.append(i18n("<li>Audio consumer: SDL2/RtAudio not bundled on Android yet</li>"));
+#else
+            // SDL module
+            m_errors.append(i18n("<li>Missing MLT module: <b>sdl</b> or <b>rtaudio</b><br/>required for audio output</li>"));
+            m_systemCheckIsOk = false;
+#endif
+        }""",
+            1,
+        )
+    else:
+        print("warning: wizard.cpp sdl/rtaudio anchor not found")
+
+    path.write_text(text, encoding="utf-8")
+    print("kdenlive src/dialogs/wizard.cpp: libkdenlive_render.so & Android audio check patched")
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         print("Usage: patch_kdenlive.py <kdenlive-source-dir>", file=sys.stderr)
@@ -385,6 +467,7 @@ def main() -> int:
     patch_mlt_connection(root / "src/mltconnection.cpp")
     patch_src_cmake(root / "src/CMakeLists.txt")
     patch_splash_cpp(root / "src/dialogs/splash.cpp")
+    patch_wizard_cpp(root / "src/dialogs/wizard.cpp")
     return 0
 
 
