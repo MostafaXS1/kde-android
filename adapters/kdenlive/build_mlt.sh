@@ -40,6 +40,14 @@ rm -rf "$BUILD_DIR"
 export PKG_CONFIG_LIBDIR="$FFMPEG_PREFIX/lib/pkgconfig:$CRAFT_ROOT/lib/pkgconfig:$PREFIX/lib/pkgconfig"
 export PKG_CONFIG_PATH="$PKG_CONFIG_LIBDIR"
 
+HOST_NDK_LIB="$NDK/toolchains/llvm/prebuilt/linux-x86_64/lib"
+EXTRA_XML_ARGS=()
+LIBXML2_TARGET="$(find "$CRAFT_ROOT/lib" -maxdepth 1 -name 'libxml2.so' -o -name 'libxml2.a' | head -n 1 || true)"
+if [[ -n "$LIBXML2_TARGET" ]]; then
+    echo "Pinning MLT libxml2 to $LIBXML2_TARGET"
+    EXTRA_XML_ARGS+=(-D"pkgcfg_lib_xml_xml2=$LIBXML2_TARGET")
+fi
+
 cmake -G Ninja -S "$SRC_DIR" -B "$BUILD_DIR" \
     -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
     -DANDROID_ABI=arm64-v8a \
@@ -47,6 +55,8 @@ cmake -G Ninja -S "$SRC_DIR" -B "$BUILD_DIR" \
     -DANDROID_STL=c++_shared \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX="$PREFIX" \
+    -DCMAKE_IGNORE_PATH="$HOST_NDK_LIB;$HOST_NDK_LIB/clang" \
+    "${EXTRA_XML_ARGS[@]}" \
     -DCMAKE_PREFIX_PATH="$FFMPEG_PREFIX;$CRAFT_ROOT;$PREFIX" \
     -DCMAKE_INCLUDE_PATH="$FFMPEG_PREFIX/include" \
     -DCMAKE_LIBRARY_PATH="$FFMPEG_PREFIX/lib" \
