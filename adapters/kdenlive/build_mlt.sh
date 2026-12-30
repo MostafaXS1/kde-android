@@ -41,12 +41,19 @@ export PKG_CONFIG_LIBDIR="$FFMPEG_PREFIX/lib/pkgconfig:$CRAFT_ROOT/lib/pkgconfig
 export PKG_CONFIG_PATH="$PKG_CONFIG_LIBDIR"
 
 HOST_NDK_LIB="$NDK/toolchains/llvm/prebuilt/linux-x86_64/lib"
-EXTRA_XML_ARGS=()
-LIBXML2_TARGET="$(find "$CRAFT_ROOT/lib" -maxdepth 1 -name 'libxml2.so' -o -name 'libxml2.a' | head -n 1 || true)"
+echo "=== Craft libxml2 probe ==="
+ls -la "$CRAFT_ROOT"/lib/*xml* "$CRAFT_ROOT"/lib/pkgconfig/*xml* "$CRAFT_ROOT"/lib/cmake/libxml2/* 2>/dev/null || true
+cat "$CRAFT_ROOT/lib/pkgconfig/libxml-2.0.pc" 2>/dev/null || true
+LIBXML2_TARGET="$(find "$CRAFT_ROOT/lib" "$CRAFT_ROOT/lib64" -maxdepth 2 \( -name 'libxml2*.so' -o -name 'libxml2*.so.*' -o -name 'libxml2*.a' \) 2>/dev/null | sort | head -n 1 || true)"
 if [[ -n "$LIBXML2_TARGET" ]]; then
-    echo "Pinning MLT libxml2 to $LIBXML2_TARGET"
-    EXTRA_XML_ARGS+=(-D"pkgcfg_lib_xml_xml2=$LIBXML2_TARGET")
+    echo "Pinning MLT xml module to $LIBXML2_TARGET"
+    sed -i "s|PkgConfig::xml|\"$LIBXML2_TARGET\"|g" "$SRC_DIR/src/modules/xml/CMakeLists.txt"
+    echo "target_include_directories(mltxml PRIVATE \"$CRAFT_ROOT/include/libxml2\")" >> "$SRC_DIR/src/modules/xml/CMakeLists.txt"
+else
+    echo "WARNING: No libxml2 library found under $CRAFT_ROOT/lib*; checking cmake config" >&2
 fi
+EXTRA_XML_ARGS=()
+[[ -n "$LIBXML2_TARGET" ]] && EXTRA_XML_ARGS+=(-D"pkgcfg_lib_xml_xml2:FILEPATH=$LIBXML2_TARGET")
 
 cmake -G Ninja -S "$SRC_DIR" -B "$BUILD_DIR" \
     -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
