@@ -13,11 +13,11 @@
 
 #include <QApplication>
 #include <QColor>
+#include <QDebug>
 #include <QDialog>
 #include <QDir>
 #include <QEvent>
 #include <QFont>
-#include <QGraphicsDropShadowEffect>
 #include <QHash>
 #include <QHBoxLayout>
 #include <QIcon>
@@ -38,6 +38,7 @@
 #include <QStyleFactory>
 #include <QTimer>
 #include <QVBoxLayout>
+#include <QWheelEvent>
 #include <QWidget>
 
 namespace kdenlive_android {
@@ -401,32 +402,32 @@ QSplitter::handle:hover {
 }
 #plasmaPopupFrame {
     background-color: #202326;
-    border: 1px solid #4e5359;
+    border: 2px solid #585f67;
     border-radius: 10px;
 }
 #plasmaTitleBar {
     background-color: #292d32;
-    border-top-left-radius: 9px;
-    border-top-right-radius: 9px;
+    border-top-left-radius: 8px;
+    border-top-right-radius: 8px;
     border-bottom: 1px solid #3c4045;
 }
 #plasmaTitleLabel {
     color: #eff0f1;
     font-weight: 600;
-    font-size: 13px;
+    font-size: 14px;
     background: transparent;
 }
 #plasmaWinBtn {
     background-color: transparent;
     border: none;
-    border-radius: 13px;
+    border-radius: 16px;
     color: #cfd4d8;
-    font-size: 14px;
+    font-size: 15px;
     padding: 0px;
-    min-width: 28px;
-    max-width: 28px;
-    min-height: 28px;
-    max-height: 28px;
+    min-width: 32px;
+    max-width: 32px;
+    min-height: 32px;
+    max-height: 32px;
 }
 #plasmaWinBtn:hover {
     background-color: rgba(255, 255, 255, 32);
@@ -435,14 +436,14 @@ QSplitter::handle:hover {
 #plasmaCloseBtn {
     background-color: transparent;
     border: none;
-    border-radius: 13px;
+    border-radius: 16px;
     color: #cfd4d8;
-    font-size: 15px;
+    font-size: 16px;
     padding: 0px;
-    min-width: 28px;
-    max-width: 28px;
-    min-height: 28px;
-    max-height: 28px;
+    min-width: 32px;
+    max-width: 32px;
+    min-height: 32px;
+    max-height: 32px;
 }
 #plasmaCloseBtn:hover {
     background-color: #da4453;
@@ -470,6 +471,8 @@ public:
     {
         setObjectName(QStringLiteral("plasmaPopupOverlay"));
         setAttribute(Qt::WA_StyledBackground, true);
+        setAttribute(Qt::WA_NoMousePropagation, true);
+        setAttribute(Qt::WA_AcceptTouchEvents, true);
         setAutoFillBackground(false);
         setGeometry(host->rect());
         hide();
@@ -478,12 +481,16 @@ public:
     void syncGeometry()
     {
         if (QWidget *p = parentWidget()) {
-            setGeometry(p->rect());
+            const QRect r = p->rect();
+            if (r.width() > 0 && r.height() > 0 && geometry() != r) {
+                setGeometry(r);
+            }
         }
     }
 
     void updateVisibility();
     void bringToFront(PlasmaWindowFrame *frame);
+    void syncFrameStates();
     PlasmaWindowFrame *topFrame() const;
 
     QList<QPointer<PlasmaWindowFrame>> frames;
@@ -493,6 +500,34 @@ protected:
     {
         // Consume clicks on the dimmed backdrop so modal popups don't click through to the canvas.
         event->accept();
+    }
+
+    void mouseReleaseEvent(QMouseEvent *event) override
+    {
+        event->accept();
+    }
+
+    void mouseDoubleClickEvent(QMouseEvent *event) override
+    {
+        event->accept();
+    }
+
+    void wheelEvent(QWheelEvent *event) override
+    {
+        event->accept();
+    }
+
+    bool event(QEvent *ev) override
+    {
+        switch (ev->type()) {
+        case QEvent::TouchBegin:
+        case QEvent::TouchUpdate:
+        case QEvent::TouchEnd:
+            ev->accept();
+            return true;
+        default:
+            return QWidget::event(ev);
+        }
     }
 };
 
@@ -506,7 +541,7 @@ public:
     {
         setObjectName(QStringLiteral("plasmaTitleBar"));
         setAttribute(Qt::WA_StyledBackground, true);
-        setFixedHeight(40);
+        setFixedHeight(44);
     }
 
     void setMaximized(bool max) { m_maximized = max; }
@@ -577,26 +612,25 @@ public:
         setObjectName(QStringLiteral("plasmaPopupFrame"));
         setAttribute(Qt::WA_StyledBackground, true);
 
-        auto *shadow = new QGraphicsDropShadowEffect(this);
-        shadow->setBlurRadius(28);
-        shadow->setOffset(0, 8);
-        shadow->setColor(QColor(0, 0, 0, 175));
-        setGraphicsEffect(shadow);
+        // No QGraphicsDropShadowEffect: on Android OpenGL ES over QQuickWidget surfaces it
+        // allocates a large offscreen software pixmap and can clip the frame to a tiny rect.
 
         auto *root = new QVBoxLayout(this);
-        root->setContentsMargins(1, 1, 1, 1);
+        root->setContentsMargins(2, 2, 2, 2);
         root->setSpacing(0);
+        root->setSizeConstraint(QLayout::SetNoConstraint);
 
-        auto *titleLabel = new QLabel(content->windowTitle().isEmpty() ? QStringLiteral("Kdenlive") : content->windowTitle());
+        m_isFileDialog = isFilePickerWidget(content);
+        auto *titleLabel = new QLabel(resolvedTitle(content, m_isFileDialog));
         titleLabel->setObjectName(QStringLiteral("plasmaTitleLabel"));
         m_titleBar = new PlasmaTitleBar(this, titleLabel);
 
         auto *barLayout = new QHBoxLayout(m_titleBar);
-        barLayout->setContentsMargins(12, 0, 6, 0);
-        barLayout->setSpacing(6);
+        barLayout->setContentsMargins(12, 0, 8, 0);
+        barLayout->setSpacing(8);
 
         m_iconLabel = new QLabel(m_titleBar);
-        m_iconLabel->setFixedSize(18, 18);
+        m_iconLabel->setFixedSize(20, 20);
         updateIcon();
         barLayout->addWidget(m_iconLabel);
         barLayout->addWidget(titleLabel, 1);
@@ -619,18 +653,26 @@ public:
         auto *bodyLayout = new QVBoxLayout(m_body);
         bodyLayout->setContentsMargins(8, 8, 8, 8);
         bodyLayout->setSpacing(0);
+        bodyLayout->setSizeConstraint(QLayout::SetNoConstraint);
         root->addWidget(m_body, 1);
 
         m_grip = new QSizeGrip(this);
         m_grip->setObjectName(QStringLiteral("plasmaResizeGrip"));
-        m_grip->setFixedSize(18, 18);
+        m_grip->setFixedSize(22, 22);
 
-        // Remember original owner/flags so dismissing never double-frees stack-allocated dialogs.
+        // Remember original owner/flags/modality so dismissing restores reusable dialogs cleanly
+        // and never double-frees stack-allocated dialogs.
         m_origParent = content->parentWidget();
         m_origFlags = content->windowFlags();
+        m_origModality = content->windowModality();
+        m_origShowModal = content->testAttribute(Qt::WA_ShowModal);
 
-        // Embed the dialog inside the frame body
+        // Embed the dialog inside the frame body. Clear Qt modality flags on the embedded child
+        // so Qt's activeModalWidget() check never blocks sibling titlebar buttons/drag/resize;
+        // PlasmaPopupOverlay blocks all clicks outside the active frame (and disables lower frames).
         content->setProperty("_plasma_wm_wrapping", true);
+        content->setAttribute(Qt::WA_ShowModal, false);
+        content->setWindowModality(Qt::NonModal);
         content->setParent(m_body, Qt::Widget);
         bodyLayout->addWidget(content);
         content->show();
@@ -646,6 +688,41 @@ public:
         placeInitial(overlay->frames.size());
         show();
         overlay->bringToFront(this);
+        bodyLayout->activate();
+        root->activate();
+        positionGrip();
+
+        // Post-layout safety pass: ensures KFileWidget / complex dialogs settle into full geometry
+        // with an activated titlebar and body after QEvent::Show returns.
+        QTimer::singleShot(0, this, [this]() {
+            if (m_dismissed || !m_overlay) {
+                return;
+            }
+            clampToOverlay();
+            if (m_body && m_body->layout()) {
+                m_body->layout()->activate();
+            }
+            if (layout()) {
+                layout()->activate();
+            }
+            if (m_titleBar) {
+                m_titleBar->updateGeometry();
+                m_titleBar->update();
+            }
+            syncTitle();
+            positionGrip();
+            update();
+            qInfo() << "PlasmaPopupWM post-layout:"
+                    << "class=" << (m_content ? m_content->metaObject()->className() : "<null>")
+                    << "title=" << (m_content ? m_content->windowTitle() : QString())
+                    << "fileDlg=" << m_isFileDialog
+                    << "overlay=" << m_overlay->rect()
+                    << "frame=" << geometry()
+                    << "titleBar=" << (m_titleBar ? m_titleBar->geometry() : QRect())
+                    << "body=" << (m_body ? m_body->geometry() : QRect())
+                    << "content=" << (m_content ? m_content->geometry() : QRect())
+                    << "hint=" << (m_content ? m_content->sizeHint() : QSize());
+        });
     }
 
     QWidget *content() const { return m_content.data(); }
@@ -655,13 +732,17 @@ public:
         if (!m_content) {
             return;
         }
-        const QString t = m_content->windowTitle();
-        m_titleBar->titleLabel()->setText(t.isEmpty() ? QStringLiteral("Kdenlive") : t);
+        if (!m_isFileDialog) {
+            m_isFileDialog = isFilePickerWidget(m_content.data());
+        }
+        m_titleBar->titleLabel()->setText(resolvedTitle(m_content.data(), m_isFileDialog));
         updateIcon();
     }
 
     void closePopup()
     {
+        qInfo() << "PlasmaPopupWM closePopup:"
+                << (m_content ? m_content->metaObject()->className() : "<null>");
         if (!m_content) {
             dismissFrame();
             return;
@@ -678,12 +759,16 @@ public:
         if (!m_overlay) {
             return;
         }
+        m_overlay->syncGeometry();
         const QRect bounds = m_overlay->rect().adjusted(8, 8, -8, -8);
         if (!m_titleBar->isMaximized()) {
             m_restoreRect = geometry();
             m_titleBar->setMaximized(true);
             m_maxBtn->setText(QStringLiteral("❐"));
             setGeometry(bounds);
+            if (m_grip) {
+                m_grip->hide();
+            }
         } else {
             m_titleBar->setMaximized(false);
             m_maxBtn->setText(QStringLiteral("□"));
@@ -693,7 +778,17 @@ public:
             } else {
                 placeInitial(0);
             }
+            if (m_grip) {
+                m_grip->show();
+            }
         }
+        if (layout()) {
+            layout()->activate();
+        }
+        positionGrip();
+        update();
+        qInfo() << "PlasmaPopupWM toggleMaximize: max=" << m_titleBar->isMaximized()
+                << "frame=" << geometry() << "bounds=" << bounds;
     }
 
     void clampToOverlay()
@@ -702,15 +797,23 @@ public:
             return;
         }
         const QRect bounds = m_overlay->rect().adjusted(6, 6, -6, -6);
-        if (m_titleBar->isMaximized()) {
-            setGeometry(bounds);
+        if (bounds.width() < 240 || bounds.height() < 180) {
             return;
         }
-        int w = qMin(width(), bounds.width());
-        int h = qMin(height(), bounds.height());
+        const int minW = qMin(360, bounds.width());
+        const int minH = qMin(240, bounds.height());
+        setMinimumSize(minW, minH);
+        if (m_titleBar->isMaximized()) {
+            setGeometry(bounds);
+            positionGrip();
+            return;
+        }
+        int w = qBound(minW, width(), bounds.width());
+        int h = qBound(minH, height(), bounds.height());
         int x = qBound(bounds.left(), this->x(), qMax(bounds.left(), bounds.right() - w + 1));
         int y = qBound(bounds.top(), this->y(), qMax(bounds.top(), bounds.bottom() - h + 1));
         setGeometry(x, y, w, h);
+        positionGrip();
     }
 
     void dismissFrame()
@@ -719,6 +822,8 @@ public:
             return;
         }
         m_dismissed = true;
+        qInfo() << "PlasmaPopupWM dismissFrame:"
+                << (m_content ? m_content->metaObject()->className() : "<null>");
         hide();
         if (m_content) {
             // Detach before the frame deletes m_body so caller-owned dialogs are never double-freed
@@ -726,6 +831,8 @@ public:
             m_content->setProperty("_plasma_wm_wrapping", true);
             m_content->hide();
             m_content->setParent(m_origParent.data(), m_origFlags);
+            m_content->setWindowModality(m_origModality);
+            m_content->setAttribute(Qt::WA_ShowModal, m_origShowModal);
             m_content->setProperty("_plasma_wm_wrapped", false);
             m_content->setProperty("_plasma_wm_wrapping", false);
         }
@@ -740,10 +847,7 @@ protected:
     void resizeEvent(QResizeEvent *event) override
     {
         QWidget::resizeEvent(event);
-        if (m_grip) {
-            m_grip->move(width() - m_grip->width() - 2, height() - m_grip->height() - 2);
-            m_grip->raise();
-        }
+        positionGrip();
     }
 
     void mousePressEvent(QMouseEvent *event) override
@@ -755,6 +859,41 @@ protected:
     }
 
 private:
+    static bool isFilePickerWidget(QWidget *w)
+    {
+        if (!w) {
+            return false;
+        }
+        if (w->inherits("QFileDialog") || w->inherits("KFileWidget")) {
+            return true;
+        }
+        const auto children = w->findChildren<QWidget *>();
+        for (QWidget *c : children) {
+            if (c && c->inherits("KFileWidget")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static QString resolvedTitle(QWidget *w, bool isFileDlg)
+    {
+        const QString t = w ? w->windowTitle() : QString();
+        if (!t.isEmpty()) {
+            return t;
+        }
+        return isFileDlg ? QStringLiteral("Add Clip") : QStringLiteral("Kdenlive");
+    }
+
+    void positionGrip()
+    {
+        if (!m_grip) {
+            return;
+        }
+        m_grip->move(width() - m_grip->width() - 3, height() - m_grip->height() - 3);
+        m_grip->raise();
+    }
+
     void updateIcon()
     {
         if (!m_iconLabel) {
@@ -765,7 +904,7 @@ private:
             icon = qApp->windowIcon();
         }
         if (!icon.isNull()) {
-            m_iconLabel->setPixmap(icon.pixmap(16, 16));
+            m_iconLabel->setPixmap(icon.pixmap(18, 18));
             m_iconLabel->show();
         } else {
             m_iconLabel->hide();
@@ -777,20 +916,36 @@ private:
         if (!m_overlay) {
             return;
         }
-        const QRect bounds = m_overlay->rect().adjusted(16, 16, -16, -16);
-        QSize hint = m_content ? m_content->sizeHint() : QSize(640, 420);
-        if (m_content && m_content->width() > hint.width() && m_content->width() < bounds.width()) {
-            hint.setWidth(m_content->width());
+        m_overlay->syncGeometry();
+        const QRect bounds = m_overlay->rect().adjusted(12, 12, -12, -12);
+        const int maxW = qMax(360, int(bounds.width() * 0.92));
+        const int maxH = qMax(240, int(bounds.height() * 0.90));
+        const int minW = qMin(360, maxW);
+        const int minH = qMin(240, maxH);
+        setMinimumSize(minW, minH);
+
+        int w = minW;
+        int h = minH;
+        if (m_isFileDialog) {
+            // Spacious tablet layout for KFileWidget / QFileDialog browsing.
+            w = qBound(minW, int(bounds.width() * 0.88), maxW);
+            h = qBound(minH, int(bounds.height() * 0.86), maxH);
+        } else {
+            QSize hint = m_content ? m_content->sizeHint() : QSize(640, 420);
+            if (hint.width() < 120 || hint.height() < 80) {
+                hint = QSize(640, 420);
+            }
+            if (m_content && m_content->width() > hint.width() && m_content->width() < bounds.width()) {
+                hint.setWidth(m_content->width());
+            }
+            if (m_content && m_content->height() > hint.height() && m_content->height() < bounds.height()) {
+                hint.setHeight(m_content->height());
+            }
+            // Account for titlebar + body margins
+            const QSize desired(hint.width() + 24, hint.height() + 68);
+            w = qBound(minW, desired.width(), maxW);
+            h = qBound(minH, desired.height(), maxH);
         }
-        if (m_content && m_content->height() > hint.height() && m_content->height() < bounds.height()) {
-            hint.setHeight(m_content->height());
-        }
-        // Account for titlebar + body margins
-        const QSize desired(hint.width() + 24, hint.height() + 62);
-        const int maxW = qMax(320, int(bounds.width() * 0.90));
-        const int maxH = qMax(240, int(bounds.height() * 0.88));
-        const int w = qBound(qMin(360, maxW), desired.width(), maxW);
-        const int h = qBound(qMin(240, maxH), desired.height(), maxH);
         const int offset = (cascadeIndex % 5) * 24;
         const int x = qBound(bounds.left(), bounds.left() + (bounds.width() - w) / 2 + offset, qMax(bounds.left(), bounds.right() - w + 1));
         const int y = qBound(bounds.top(), bounds.top() + (bounds.height() - h) / 2 + offset, qMax(bounds.top(), bounds.bottom() - h + 1));
@@ -801,6 +956,9 @@ private:
     QPointer<QWidget> m_content;
     QPointer<QWidget> m_origParent;
     Qt::WindowFlags m_origFlags;
+    Qt::WindowModality m_origModality = Qt::NonModal;
+    bool m_origShowModal = false;
+    bool m_isFileDialog = false;
     PlasmaTitleBar *m_titleBar = nullptr;
     QLabel *m_iconLabel = nullptr;
     QPushButton *m_maxBtn = nullptr;
@@ -819,6 +977,7 @@ inline void PlasmaPopupOverlay::updateVisibility()
         syncGeometry();
         show();
         raise();
+        syncFrameStates();
     }
 }
 
@@ -834,6 +993,17 @@ inline void PlasmaPopupOverlay::bringToFront(PlasmaWindowFrame *frame)
     show();
     raise();
     frame->raise();
+    syncFrameStates();
+}
+
+inline void PlasmaPopupOverlay::syncFrameStates()
+{
+    PlasmaWindowFrame *top = topFrame();
+    for (const auto &f : frames) {
+        if (f) {
+            f->setEnabled(f.data() == top);
+        }
+    }
 }
 
 inline PlasmaWindowFrame *PlasmaPopupOverlay::topFrame() const
@@ -871,17 +1041,34 @@ protected:
                     }
                 }
             }
+        } else if (event->type() == QEvent::ShortcutOverride) {
+            auto *ke = static_cast<QKeyEvent *>(event);
+            if ((ke->key() == Qt::Key_Escape || ke->key() == Qt::Key_Back) && !QApplication::activePopupWidget()) {
+                if (hasVisibleFrame()) {
+                    ke->accept();
+                    return true;
+                }
+            }
         } else if (event->type() == QEvent::KeyPress) {
             auto *ke = static_cast<QKeyEvent *>(event);
-            if (ke->key() == Qt::Key_Escape || ke->key() == Qt::Key_Back) {
+            if ((ke->key() == Qt::Key_Escape || ke->key() == Qt::Key_Back) && !QApplication::activePopupWidget()) {
                 for (auto it = m_overlays.begin(); it != m_overlays.end(); ++it) {
                     if (PlasmaPopupOverlay *overlay = it.value().data()) {
                         if (PlasmaWindowFrame *top = overlay->topFrame()) {
+                            if (ke->key() == Qt::Key_Back) {
+                                m_swallowNextBackRelease = true;
+                            }
                             top->closePopup();
                             return true;
                         }
                     }
                 }
+            }
+        } else if (event->type() == QEvent::KeyRelease) {
+            auto *ke = static_cast<QKeyEvent *>(event);
+            if (ke->key() == Qt::Key_Back && m_swallowNextBackRelease) {
+                m_swallowNextBackRelease = false;
+                return true;
             }
         } else if (event->type() == QEvent::WindowTitleChange || event->type() == QEvent::WindowIconChange) {
             if (PlasmaWindowFrame *frame = m_frames.value(w).data()) {
@@ -901,18 +1088,41 @@ protected:
     }
 
 private:
+    bool hasVisibleFrame() const
+    {
+        for (auto it = m_overlays.begin(); it != m_overlays.end(); ++it) {
+            if (PlasmaPopupOverlay *overlay = it.value().data()) {
+                if (overlay->topFrame()) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     QMainWindow *findVisibleMainWindow() const
     {
+        // Prefer the largest visible QMainWindow so helper dock/tool main windows never hijack overlays.
+        QMainWindow *best = nullptr;
+        qint64 bestArea = -1;
+        for (QWidget *tlw : QApplication::topLevelWidgets()) {
+            if (auto *mw = qobject_cast<QMainWindow *>(tlw)) {
+                if (!mw->isVisible()) {
+                    continue;
+                }
+                const qint64 area = qint64(mw->width()) * qint64(mw->height());
+                if (area > bestArea) {
+                    best = mw;
+                    bestArea = area;
+                }
+            }
+        }
+        if (best) {
+            return best;
+        }
         if (auto *mw = qobject_cast<QMainWindow *>(QApplication::activeWindow())) {
             if (mw->isVisible()) {
                 return mw;
-            }
-        }
-        for (QWidget *tlw : QApplication::topLevelWidgets()) {
-            if (auto *mw = qobject_cast<QMainWindow *>(tlw)) {
-                if (mw->isVisible()) {
-                    return mw;
-                }
             }
         }
         return nullptr;
@@ -952,6 +1162,14 @@ private:
             auto *frame = new PlasmaWindowFrame(overlay, w);
             m_frames.insert(w, frame);
             connect(w, &QObject::destroyed, this, [this, w]() { m_frames.remove(w); });
+            qInfo() << "PlasmaPopupWM managed:"
+                    << "class=" << w->metaObject()->className()
+                    << "title=" << w->windowTitle()
+                    << "type=" << int(type)
+                    << "mw=" << mw->metaObject()->className() << mw->size()
+                    << "overlay=" << overlay->rect()
+                    << "frame=" << frame->geometry()
+                    << "hint=" << w->sizeHint();
         } else {
             // Pre-MainWindow popup (e.g. Welcome / First-run Wizard shown alongside Splash):
             // size it cleanly instead of letting Android stretch it full-screen.
@@ -962,12 +1180,18 @@ private:
                 const int hPx = qBound(qMin(300, avail.height() - 32), hint.height() + 24, int(avail.height() * 0.84));
                 w->resize(wPx, hPx);
                 w->move(avail.left() + (avail.width() - wPx) / 2, avail.top() + (avail.height() - hPx) / 2);
+                qInfo() << "PlasmaPopupWM pre-MainWindow:"
+                        << "class=" << w->metaObject()->className()
+                        << "title=" << w->windowTitle()
+                        << "geom=" << w->geometry()
+                        << "avail=" << avail;
             }
         }
     }
 
     QHash<QWidget *, QPointer<PlasmaPopupOverlay>> m_overlays;
     QHash<QWidget *, QPointer<PlasmaWindowFrame>> m_frames;
+    bool m_swallowNextBackRelease = false;
 };
 
 inline void setupPlasmaAndPopupWM(QApplication &app)

@@ -506,6 +506,40 @@ def patch_wizard_cpp(path: Path) -> None:
     print("kdenlive src/dialogs/wizard.cpp: libkdenlive_render.so & Android audio check patched")
 
 
+def patch_clipcreationdialog_cpp(path: Path) -> None:
+    text = path.read_text(encoding="utf-8")
+    if "KDENLIVE_ANDROID_ADD_CLIP_DIALOG" in text:
+        print("kdenlive src/dialogs/clipcreationdialog.cpp: already patched")
+        return
+
+    anchor = """    dlg->winId(); // Make sure window gets created before getting the handle
+    QWindow *handle = dlg->windowHandle();
+    if ((handle != nullptr) && conf->hasGroup("FileDialogSize")) {
+        KWindowConfig::restoreWindowSize(handle, conf->group("FileDialogSize"));
+        dlg->resize(handle->size());
+    }"""
+    if anchor not in text:
+        print("warning: clipcreationdialog.cpp winId/handle anchor not found; skipping")
+        return
+
+    replacement = """#ifdef Q_OS_ANDROID
+    // KDENLIVE_ANDROID_ADD_CLIP_DIALOG: give the dialog a clear title and avoid creating a
+    // premature native Android QWindow before PlasmaPopupWM embeds it inside PlasmaWindowFrame.
+    dlg->setWindowTitle(i18n("Add Clip"));
+    QPointer<QWindow> handle;
+#else
+    dlg->winId(); // Make sure window gets created before getting the handle
+    QWindow *handle = dlg->windowHandle();
+    if ((handle != nullptr) && conf->hasGroup("FileDialogSize")) {
+        KWindowConfig::restoreWindowSize(handle, conf->group("FileDialogSize"));
+        dlg->resize(handle->size());
+    }
+#endif"""
+    text = text.replace(anchor, replacement, 1)
+    path.write_text(text, encoding="utf-8")
+    print("kdenlive src/dialogs/clipcreationdialog.cpp: Android Add Clip dialog patched")
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         print("Usage: patch_kdenlive.py <kdenlive-source-dir>", file=sys.stderr)
@@ -517,6 +551,7 @@ def main() -> int:
     patch_src_cmake(root / "src/CMakeLists.txt")
     patch_splash_cpp(root / "src/dialogs/splash.cpp")
     patch_wizard_cpp(root / "src/dialogs/wizard.cpp")
+    patch_clipcreationdialog_cpp(root / "src/dialogs/clipcreationdialog.cpp")
     return 0
 
 
