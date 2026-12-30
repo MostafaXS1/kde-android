@@ -84,9 +84,10 @@ for pkg in "${PKGS[@]}"; do
                 -DCMAKE_DISABLE_FIND_PACKAGE_Taglib=ON
                 -DCMAKE_DISABLE_FIND_PACKAGE_LibExiv2=ON
                 -DCMAKE_DISABLE_FIND_PACKAGE_EPub=ON
-                -DCMAKE_DISABLE_FIND_PACKAGE_QMobipocket=ON
-                -DCMAKE_DISABLE_FIND_PACKAGE_LibZip=ON
-                -DCMAKE_DISABLE_FIND_PACKAGE_LibAppImage=ON
+                -DCMAKE_DISABLE_FIND_PACKAGE_CatDoc=ON
+                -DCMAKE_DISABLE_FIND_PACKAGE_Xattr=ON
+                -DCMAKE_DISABLE_FIND_PACKAGE_QMobipocket6=ON
+                -DCMAKE_DISABLE_FIND_PACKAGE_libappimage=ON
             )
             ;;
         kpackage)
@@ -98,9 +99,8 @@ for pkg in "${PKGS[@]}"; do
         prison)
             EXTRA_FLAGS+=(
                 -DKDE_INSTALL_QMLDIR=qml
-                -DCMAKE_DISABLE_FIND_PACKAGE_ZXing=ON
-                -DCMAKE_DISABLE_FIND_PACKAGE_QREncode=ON
-                -DCMAKE_DISABLE_FIND_PACKAGE_Libdmtx=ON
+                -DWITH_ZXING=OFF
+                -DWITH_MULTIMEDIA=OFF
             )
             ;;
         kirigami|kitemmodels|kcmutils|knewstuff|purpose)
