@@ -244,6 +244,24 @@ export PKG_CONFIG_PATH="$PKG_CONFIG_LIBDIR"
 QT_CMAKE="$CRAFT_ROOT/bin/qt-cmake"
 [[ -x "$QT_CMAKE" ]] || QT_CMAKE="cmake"
 
+ECM_FOUND="$(find "$CRAFT_ROOT" /opt/nativetooling /opt/nativetooling6 /usr/share -maxdepth 5 -name 'ECMConfig.cmake' 2>/dev/null | head -n 1 || true)"
+ECM_ARGS=()
+if [[ -n "$ECM_FOUND" ]]; then
+    ECM_DIR="$(dirname "$ECM_FOUND")"
+    echo "Found ECMConfig.cmake at $ECM_FOUND (ver: $(grep -m1 'PACKAGE_VERSION' "$ECM_DIR/ECMConfigVersion.cmake" 2>/dev/null || echo unknown))"
+    ECM_ARGS+=(-D"ECM_DIR=$ECM_DIR")
+fi
+# If container ECM is missing or older than Kdenlive's requested 6.21.0, build latest ECM (pure cmake, ~2s)
+if [[ -z "$ECM_FOUND" ]] || ! grep -qE 'PACKAGE_VERSION "6\.(2[1-9]|[3-9][0-9])\.' "$ECM_DIR/ECMConfigVersion.cmake" 2>/dev/null; then
+    echo "Installing extra-cmake-modules (master) into $WORK_DIR/ecm-install..."
+    rm -rf "$WORK_DIR/ecm-src" "$WORK_DIR/ecm-build" "$WORK_DIR/ecm-install"
+    git clone --depth=1 https://invent.kde.org/frameworks/extra-cmake-modules.git "$WORK_DIR/ecm-src"
+    cmake -G Ninja -S "$WORK_DIR/ecm-src" -B "$WORK_DIR/ecm-build" \
+        -DCMAKE_INSTALL_PREFIX="$WORK_DIR/ecm-install" -DBUILD_TESTING=OFF -DBUILD_QTHELP_DOCS=OFF -DBUILD_HTML_DOCS=OFF -DBUILD_MAN_DOCS=OFF
+    cmake --install "$WORK_DIR/ecm-build"
+    ECM_ARGS=(-D"ECM_DIR=$WORK_DIR/ecm-install/share/ECM/cmake")
+fi
+
 echo "=== Configure Kdenlive ==="
 "$QT_CMAKE" -G Ninja -S "$KDENLIVE_SRC" -B "$KDENLIVE_BUILD" \
     -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_ROOT/build/cmake/android.toolchain.cmake" \
@@ -255,6 +273,10 @@ echo "=== Configure Kdenlive ==="
     -DCMAKE_INSTALL_PREFIX="$KDENLIVE_INSTALL" \
     -DCMAKE_IGNORE_PATH="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/lib" \
     -DCMAKE_PREFIX_PATH="$FFMPEG_PREFIX;$MLT_PREFIX;$KDDW_PREFIX;$CRAFT_ROOT" \
+    -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=BOTH \
+    -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=BOTH \
+    -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=BOTH \
+    "${ECM_ARGS[@]}" \
     -DCMAKE_INCLUDE_PATH="$FFMPEG_PREFIX/include" \
     -DCMAKE_LIBRARY_PATH="$FFMPEG_PREFIX/lib" \
     -DAVCODEC_INCLUDE_DIRS="$FFMPEG_PREFIX/include" \
