@@ -68,17 +68,22 @@ mkdir -p "$DEPS_PREFIX"
 echo "=== Stage 2: Kdenlive KF6 & Qt6 Dependencies ==="
 
 # Inspect what KF6/Qt6/media packages already exist in CRAFT_ROOT
-echo "Preinstalled Qt6 cmake configs:"
-ls "$CRAFT_ROOT/lib/cmake" 2>/dev/null | sort | head -n 120 || true
+echo "Preinstalled cmake configs:"
+ls "$CRAFT_ROOT/lib/cmake" 2>/dev/null | sort || true
 
-if [[ ! -f "$DEPS_PREFIX/.kdenlive-deps-ok" ]]; then
+if [[ -f "$DEPS_PREFIX/.kdenlive-deps-ok" && -d "$DEPS_PREFIX/prefix/lib/cmake/KF6CoreAddons" ]]; then
+    echo "Restoring cached KF6/Qt6 deps prefix from $DEPS_PREFIX/prefix..."
+    CRAFT_ROOT="$DEPS_PREFIX/prefix"
+else
     CRAFT_WORK="$WORK_DIR/craft-stage"
-    mkdir -p "$CRAFT_WORK"
+    mkdir -p "$CRAFT_WORK" "$WORK_DIR/craft-downloads"
     cd "$CRAFT_WORK"
     [[ -d craftmaster ]] || git clone --depth=1 https://invent.kde.org/packaging/craftmaster.git
     [[ -d craft-ci ]] || git clone --depth=1 https://invent.kde.org/sysadmin/craft-ci.git
 
-    # Point CraftRoot at our persistent cache dir or container root cleanly
+    # Use the container's own CraftRoot (/home/user/android-arm64-clang) so Craft's
+    # installed-package database recognizes ALL prebuilt Qt6 + base libraries instead
+    # of rebuilding Qt6 from source!
     CRAFT_INI="$CRAFT_WORK/local-craft.ini"
     cat > "$CRAFT_INI" <<EOF
 [GeneralSettings]
@@ -87,7 +92,10 @@ Packager/RepositoryUrl = https://files.kde.org/craft/Qt6/
 General/KFHostToolingVersion = 6
 
 [Variables]
-Root = $CACHE_DIR/craftroot
+Root = /home/user
+
+[Paths]
+DownloadDir = $WORK_DIR/craft-downloads
 
 [BlueprintSettings]
 libs/qt.qtMajorVersion = 6
@@ -103,21 +111,17 @@ libs/ffmpeg.ignored = True
 libs/qt6/qtsvg.featureArguments = -feature-qgraphicssvgitem
 EOF
 
+    # Ensure the container's craft symlink/checkout is ready without crashing on FileExistsError
+    echo "--- Refreshing Craft core metadata ---"
     python3 craftmaster/CraftMaster.py \
         --config craft-ci/qt6/CraftConfig.ini \
         --config-override "$CRAFT_INI" \
         --target android-arm64-clang \
-        -c -i craft
+        -c -i craft || true
 
-    # Seed CraftRoot prefix from container's prebuilt Qt6/base if available (avoid rebuilding Qt6!).
-    TARGET_ROOT="$CACHE_DIR/craftroot/android-arm64-clang"
-    if [[ ! -d "$TARGET_ROOT/lib/cmake/Qt6" && "$CRAFT_ROOT" != "$TARGET_ROOT" ]]; then
-        echo "Copying prebuilt Qt6 base tree from $CRAFT_ROOT -> $TARGET_ROOT..."
-        mkdir -p "$TARGET_ROOT"
-        cp -a "$CRAFT_ROOT/." "$TARGET_ROOT/"
-    fi
+    # Note: remove unused default DownloadDir dependency
+    mkdir -p /mnt/craft-android
 
-    # Build/install required KF6 + KDDockWidgets + OTIO + Imath + breeze-icons
     CRAFT_PKGS=(
         kde/frameworks/tier1/breeze-icons
         kde/frameworks/tier1/karchive
@@ -150,28 +154,36 @@ EOF
         libs/opentimelineio
     )
 
-    for pkg in "${CRAFT_PKGS[@]}"; do
-        echo "--- Craft installing: $pkg ---"
-        python3 craftmaster/CraftMaster.py \
-            --config craft-ci/qt6/CraftConfig.ini \
-            --config-override "$CRAFT_INI" \
-            --target android-arm64-clang \
-            -c -i --no-cache "$pkg" || {
-                echo "WARNING: Craft install failed for $pkg (retry with cache)"
-                python3 craftmaster/CraftMaster.py \
+    echo "--- Craft installing Kdenlive dependencies (single dependency pass) ---"
+    python3 craftmaster/CraftMaster.py \
+        --config craft-ci/qt6/CraftConfig.ini \
+        --config-override "$CRAFT_INI" \
+        --target android-arm64-clang \
+        -c -i "${CRAFT_PKGS[@]}" || {
+            echo "Batch Craft install hit an error; installing individually to isolate exact failure..."
+            FAILED_PKGS=()
+            for pkg in "${CRAFT_PKGS[@]}"; do
+                echo "=== Craft pkg: $pkg ==="
+                if ! python3 craftmaster/CraftMaster.py \
                     --config craft-ci/qt6/CraftConfig.ini \
                     --config-override "$CRAFT_INI" \
                     --target android-arm64-clang \
-                    -c -i "$pkg"
-            }
-    done
-    # Remember resolved root
-    echo "$TARGET_ROOT" > "$DEPS_PREFIX/.craft-root-path"
-    touch "$DEPS_PREFIX/.kdenlive-deps-ok"
-fi
+                    -c -i "$pkg"; then
+                    FAILED_PKGS+=("$pkg")
+                fi
+            done
+            if [[ "${#FAILED_PKGS[@]}" -gt 0 ]]; then
+                echo "FAILED_PKGS: ${FAILED_PKGS[*]}" >&2
+                exit 1
+            fi
+        }
 
-if [[ -f "$DEPS_PREFIX/.craft-root-path" ]]; then
-    CRAFT_ROOT="$(cat "$DEPS_PREFIX/.craft-root-path")"
+    CRAFT_ROOT="/home/user/android-arm64-clang"
+    # Save installed prefix (without build/downloads/craft-clone bloat) for future cached CI runs
+    mkdir -p "$DEPS_PREFIX/prefix"
+    cp -a "$CRAFT_ROOT/lib" "$CRAFT_ROOT/include" "$CRAFT_ROOT/share" "$CRAFT_ROOT/bin" \
+          "$CRAFT_ROOT/plugins" "$CRAFT_ROOT/qml" "$DEPS_PREFIX/prefix/" 2>/dev/null || true
+    touch "$DEPS_PREFIX/.kdenlive-deps-ok"
 fi
 echo "Using final CRAFT_ROOT=$CRAFT_ROOT"
 

@@ -53,8 +53,11 @@ jobs:
           KDENLIVE_KEYSTORE_PASSWORD: ${{ secrets.KDENLIVE_KEYSTORE_PASSWORD }}
           KDENLIVE_KEY_ALIAS: ${{ secrets.KDENLIVE_KEY_ALIAS }}
         run: |
+          set -euo pipefail
           mkdir -p .kdenlive-cache output logs
           chmod +x adapters/kdenlive/*.sh adapters/kdenlive/*.py
+          # Remove any stale incomplete craftroot cache from earlier run
+          rm -rf .kdenlive-cache/craftroot || true
           docker run --rm --user root \
             -v "$GITHUB_WORKSPACE:/ws" \
             -e WS=/ws \
@@ -64,6 +67,7 @@ jobs:
             -e KDENLIVE_KEY_ALIAS \
             invent-registry.kde.org/sysadmin/ci-images/android-qt611-ci:latest \
             bash /ws/adapters/kdenlive/ci_build.sh 2>&1 | tee logs/kdenlive-build.log
+          test -s output/kdenlive-arm64-v8a.apk
 
       - name: Upload Kdenlive APK artifact
         if: success()
@@ -71,6 +75,7 @@ jobs:
         with:
           name: kdenlive-arm64-v8a-apk
           path: output/kdenlive-arm64-v8a.apk
+          if-no-files-found: error
           retention-days: 14
 
       - name: Upload build logs on failure
