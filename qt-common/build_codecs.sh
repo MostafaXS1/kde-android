@@ -277,6 +277,11 @@ if [[ ! -f "$PREFIX/.codec-stamps/vorbis-${VORBIS_VERSION}-ok" ]]; then
         -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PREFIX" \
         -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
         -DCMAKE_PREFIX_PATH="$PREFIX" \
+        -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=BOTH \
+        -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=BOTH \
+        -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=BOTH \
+        -DOGG_INCLUDE_DIR="$PREFIX/include" \
+        -DOGG_LIBRARY="$PREFIX/lib/libogg.a" \
         -DBUILD_SHARED_LIBS=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
         -DBUILD_TESTING=OFF
     cmake --build "$BLD" --parallel "$JOBS"
@@ -314,7 +319,10 @@ if [[ ! -f "$PREFIX/.codec-stamps/theora-${THEORA_VERSION}-ok" ]]; then
     (
         cd "$SRC"
         CC="$CC" CXX="$CXX" AR="$AR" RANLIB="$RANLIB" STRIP="$STRIP" NM="$NM" \
-        CFLAGS="-O3 -fPIC -I$PREFIX/include -Wno-implicit-function-declaration" \
+        OGG_CFLAGS="-I$PREFIX/include" OGG_LIBS="-L$PREFIX/lib -logg" \
+        VORBIS_CFLAGS="-I$PREFIX/include" VORBIS_LIBS="-L$PREFIX/lib -lvorbis -lm" \
+        VORBISENC_CFLAGS="-I$PREFIX/include" VORBISENC_LIBS="-L$PREFIX/lib -lvorbisenc -lvorbis -lm" \
+        CFLAGS="-O3 -fPIC -I$PREFIX/include -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -Wno-int-conversion -Wno-deprecated-non-prototype" \
         LDFLAGS="-L$PREFIX/lib" \
         ./configure --host=aarch64-unknown-linux-gnu --prefix="$PREFIX" \
             --enable-static --disable-shared --with-pic \
