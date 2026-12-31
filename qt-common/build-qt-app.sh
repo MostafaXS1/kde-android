@@ -98,12 +98,24 @@ if [[ -f "$DEPS_PREFIX/.kdenlive-deps-ok" && -d "$DEPS_PREFIX/prefix/lib/cmake/K
     echo "Restoring cached KF6/Qt6 deps prefix ($ANDROID_ABI) into $CRAFT_ROOT..."
     mkdir -p "$CRAFT_ROOT"
     cp -a --remove-destination "$DEPS_PREFIX/prefix/." "$CRAFT_ROOT/"
+    if [[ ! -d "$CRAFT_ROOT/src/3rdparty/gradle" ]]; then
+        for src_cand in "/home/user/android-arm64-clang/src/3rdparty/gradle" "/home/user/CraftRoot/android-arm64-clang/src/3rdparty/gradle"; do
+            if [[ -d "$src_cand" ]]; then
+                mkdir -p "$CRAFT_ROOT/src/3rdparty"
+                cp -a "$src_cand" "$CRAFT_ROOT/src/3rdparty/gradle"
+                echo "Installed Qt Android Gradle template into $CRAFT_ROOT/src/3rdparty/gradle from $src_cand"
+                break
+            fi
+        done
+    fi
 elif [[ "$IS_ARM64" == "1" && -d "$CRAFT_ROOT/lib/cmake/Qt6" && -d "$CRAFT_ROOT/lib/cmake/KF6CoreAddons" && -d "$CRAFT_ROOT/lib/cmake/KF6I18n" && -d "$CRAFT_ROOT/lib/cmake/KF6XmlGui" ]]; then
     echo "Container already ships KF6/Qt6 prefix for $ANDROID_ABI at $CRAFT_ROOT; caching into $DEPS_PREFIX..."
     rm -rf "$DEPS_PREFIX/prefix" && mkdir -p "$DEPS_PREFIX/prefix"
-    cp -a "$CRAFT_ROOT/lib" "$CRAFT_ROOT/include" "$CRAFT_ROOT/share" "$CRAFT_ROOT/bin" \
-          "$CRAFT_ROOT/plugins" "$CRAFT_ROOT/qml" "$CRAFT_ROOT/mkspecs" "$CRAFT_ROOT/libexec" \
-          "$CRAFT_ROOT/jar" "$CRAFT_ROOT/metatypes" "$CRAFT_ROOT/modules" "$DEPS_PREFIX/prefix/" 2>/dev/null || true
+    CRAFT_COPY_DIRS=()
+    for d in lib include share bin plugins qml mkspecs libexec jar metatypes modules src; do
+        [[ -d "$CRAFT_ROOT/$d" ]] && CRAFT_COPY_DIRS+=("$CRAFT_ROOT/$d")
+    done
+    cp -a "${CRAFT_COPY_DIRS[@]}" "$DEPS_PREFIX/prefix/" 2>/dev/null || true
     touch "$DEPS_PREFIX/.kdenlive-deps-ok" "$DEPS_PREFIX/.kdenlive-deps-v2-ok"
 else
     echo "Bootstrapping Qt6/KF6 target $CRAFT_TARGET ($ANDROID_ABI) via Craft binary cache..."
@@ -199,9 +211,11 @@ PY
         exit 1
     fi
     rm -rf "$DEPS_PREFIX/prefix" && mkdir -p "$DEPS_PREFIX/prefix"
-    cp -a "$CRAFT_ROOT/lib" "$CRAFT_ROOT/include" "$CRAFT_ROOT/share" "$CRAFT_ROOT/bin" \
-          "$CRAFT_ROOT/plugins" "$CRAFT_ROOT/qml" "$CRAFT_ROOT/mkspecs" "$CRAFT_ROOT/libexec" \
-          "$CRAFT_ROOT/jar" "$CRAFT_ROOT/metatypes" "$CRAFT_ROOT/modules" "$DEPS_PREFIX/prefix/" 2>/dev/null || true
+    CRAFT_COPY_DIRS=()
+    for d in lib include share bin plugins qml mkspecs libexec jar metatypes modules src; do
+        [[ -d "$CRAFT_ROOT/$d" ]] && CRAFT_COPY_DIRS+=("$CRAFT_ROOT/$d")
+    done
+    cp -a "${CRAFT_COPY_DIRS[@]}" "$DEPS_PREFIX/prefix/" 2>/dev/null || true
     touch "$DEPS_PREFIX/.kdenlive-deps-ok" "$DEPS_PREFIX/.kdenlive-deps-v2-ok"
 fi
 
