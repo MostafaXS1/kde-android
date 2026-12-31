@@ -109,12 +109,12 @@ import re, sys
 p = Path(sys.argv[1])
 t = p.read_text(encoding="utf-8")
 t2, n = re.subn(
-    r'^(libass_libass_la_LDFLAGS\s*=\s*)-no-undefined\s+-version-info\s+\S+',
-    r'\1-no-undefined -avoid-version',
+    r'^(libass_libass_la_LDFLAGS\s*=\s*-no-undefined\s+)-version-info\s+(?:\\\r?\n\s*)?\$\(LIBASS_LT_CURRENT\):\$\(LIBASS_LT_REVISION\):\$\(LIBASS_LT_AGE\)',
+    r'\1-avoid-version',
     t,
     flags=re.M,
 )
-assert n >= 1, "libass_libass_la_LDFLAGS -version-info line not found"
+assert n == 1, f"expected 1 libass_libass_la_LDFLAGS match, got {n}"
 p.write_text(t2, encoding="utf-8")
 PY
         make -j"$JOBS"
