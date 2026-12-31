@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cross-compile KDDockWidgets 2.4.1 (Qt6 widgets frontend) for Android arm64-v8a
+# Cross-compile KDDockWidgets 2.4.1 (Qt6 widgets frontend) for Android arm64-v8a / x86_64
 # with the missing Q_OS_ANDROID guard around QtGui/private/qtx11extras_p.h.
 set -Eeuo pipefail
 
@@ -8,12 +8,15 @@ CRAFT_ROOT="${2:?}"
 WORK="${3:-/tmp/kdenlive-kddw-build}"
 JOBS="$(nproc 2>/dev/null || echo 4)"
 API="${ANDROID_API:-28}"
+_SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=abi.sh
+source "$_SCRIPT_DIR/abi.sh"
 KDDW_VERSION="${KDDW_VERSION:-2.4.1}"
 KDDW_SHA256="5cd9495d9316cf6cc937bb328a7fd491c3248ef2469cfa42511f1039f6148aca"
 KDDW_URL="https://github.com/KDAB/KDDockWidgets/releases/download/v${KDDW_VERSION}/kddockwidgets-${KDDW_VERSION}.tar.gz"
 
 if [[ -f "$PREFIX/lib/cmake/KDDockWidgets-qt6/KDDockWidgets-qt6Config.cmake" ]]; then
-    echo "KDDockWidgets ${KDDW_VERSION} already installed in $PREFIX"
+    echo "KDDockWidgets ${KDDW_VERSION} (${ABI}) already installed in $PREFIX"
     exit 0
 fi
 
@@ -64,7 +67,7 @@ rm -rf "$BUILD_DIR"
 
 cmake -G Ninja -S "$SRC_DIR" -B "$BUILD_DIR" \
     -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
-    -DANDROID_ABI=arm64-v8a \
+    -DANDROID_ABI="$ABI" \
     -DANDROID_PLATFORM="android-${API}" \
     -DANDROID_STL=c++_shared \
     -DCMAKE_BUILD_TYPE=Release \

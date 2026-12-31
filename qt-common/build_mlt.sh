@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cross-compile MLT v7.42.0 for Android arm64-v8a against MediaCodec+full-codec FFmpeg,
+# Cross-compile MLT v7.42.0 for Android (arm64-v8a / x86_64) against MediaCodec+full-codec FFmpeg,
 # SDL2, Frei0r v3.10.0, Glaxnimate, plus optional vid.stab, rubberband, and fftw3.
 set -Eeuo pipefail
 
@@ -12,9 +12,9 @@ FREI0R_PREFIX="${6:-}"
 EXTRA_MEDIA_PREFIX="${7:-}"
 JOBS="$(nproc 2>/dev/null || echo 4)"
 API="${ANDROID_API:-28}"
-ABI="${ANDROID_ABI:-arm64-v8a}"
-
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=abi.sh
+source "$SCRIPT_DIR/abi.sh"
 MLT_VERSION="${MLT_VERSION:-7.42.0}"
 MLT_URL="https://github.com/mltframework/mlt/archive/refs/tags/v${MLT_VERSION}.tar.gz"
 GLAX_SHA="56c4a3d97978668c41a2fdca8f3b33ed93b06ab1"
@@ -38,8 +38,11 @@ FFTW_ENABLED=OFF
 [[ -n "$EXTRA_MEDIA_PREFIX" ]] && pkg-config --exists fftw3 && FFTW_ENABLED=ON
 GLAX_ENABLED=ON
 
-MLT_STAMP="mlt-${MLT_VERSION}-mediacodec-allcodecs-sdl2${SDL2_ENABLED}-frei0r${FREI0R_ENABLED}-vs${VIDSTAB_ENABLED}-rb${RUBBERBAND_ENABLED}-fftw${FFTW_ENABLED}-glax${GLAX_ENABLED}-v2"
-if [[ -f "$PREFIX/lib/cmake/Mlt7/Mlt7Config.cmake" ]] && grep -q "$MLT_STAMP" "$PREFIX/.kdenlive-mlt-stamp" 2>/dev/null; then
+MLT_STAMP="mlt-${MLT_VERSION}-mediacodec-allcodecs-sdl2${SDL2_ENABLED}-frei0r${FREI0R_ENABLED}-vs${VIDSTAB_ENABLED}-rb${RUBBERBAND_ENABLED}-fftw${FFTW_ENABLED}-glax${GLAX_ENABLED}-v2-${ABI}"
+MLT_LEGACY_STAMP="mlt-${MLT_VERSION}-mediacodec-allcodecs-sdl2${SDL2_ENABLED}-frei0r${FREI0R_ENABLED}-vs${VIDSTAB_ENABLED}-rb${RUBBERBAND_ENABLED}-fftw${FFTW_ENABLED}-glax${GLAX_ENABLED}-v2"
+if [[ -f "$PREFIX/lib/cmake/Mlt7/Mlt7Config.cmake" ]] && \
+   { grep -q "$MLT_STAMP" "$PREFIX/.kdenlive-mlt-stamp" 2>/dev/null || \
+     { [[ "$IS_ARM64" == "1" ]] && grep -q "$MLT_LEGACY_STAMP" "$PREFIX/.kdenlive-mlt-stamp" 2>/dev/null; }; }; then
     echo "MLT ${MLT_STAMP} already installed in $PREFIX"
     exit 0
 fi

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cross-compile shared FFmpeg 7.1.1 for Android arm64-v8a with:
+# Cross-compile shared FFmpeg 7.1.1 for Android (arm64-v8a or x86_64) with:
 # - Hardware MediaCodec decode & encode (h264, hevc, vp8, vp9, av1, mpeg4)
 # - Full cross-platform software codecs linked statically (-fPIC) into libavcodec:
 #     libx264, libx265, libvpx (VP8/VP9), libsvtav1 (AV1), libmp3lame,
@@ -8,7 +8,9 @@
 # - libfribidi + libass + freetype + harfbuzz (enables avfilter.subtitles, ass, drawtext)
 set -Eeuo pipefail
 
-ABI="${ABI:-arm64-v8a}"
+_SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=abi.sh
+source "$_SCRIPT_DIR/abi.sh"
 API="${ANDROID_API:-28}"
 PREFIX="${1:?Usage: build_codecs.sh <install-prefix> [work-dir] [craft-root] [sdl2-prefix]}"
 WORK="${2:-/tmp/qt-codecs-build}"
@@ -53,8 +55,8 @@ NDK="${ANDROID_NDK_ROOT:-${ANDROID_NDK:-}}"
 [[ -n "$NDK" && -d "$NDK" ]] || { echo "ERROR: ANDROID_NDK_ROOT not set" >&2; exit 1; }
 TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64"
 SYSROOT="$TOOLCHAIN/sysroot"
-CC="$TOOLCHAIN/bin/aarch64-linux-android${API}-clang"
-CXX="$TOOLCHAIN/bin/aarch64-linux-android${API}-clang++"
+CC="$TOOLCHAIN/bin/${NDK_TARGET_TRIPLE}${API}-clang"
+CXX="$TOOLCHAIN/bin/${NDK_TARGET_TRIPLE}${API}-clang++"
 AR="$TOOLCHAIN/bin/llvm-ar"
 RANLIB="$TOOLCHAIN/bin/llvm-ranlib"
 STRIP="$TOOLCHAIN/bin/llvm-strip"
@@ -104,7 +106,7 @@ if [[ ! -f "$PREFIX/lib/libfribidi.so" ]]; then
         cd "$FB_SRC"
         CC="$CC" CC_FOR_BUILD=cc CXX="$CXX" AR="$AR" RANLIB="$RANLIB" STRIP="$STRIP" NM="$NM" \
         CFLAGS="-O3 -fPIC -DANDROID" LDFLAGS="-Wl,-z,max-page-size=16384" \
-        ./configure --host=aarch64-linux-android --prefix="$PREFIX" \
+        ./configure --host="$NDK_TARGET_TRIPLE" --prefix="$PREFIX" \
             --enable-shared --disable-static --disable-docs --disable-debug
         sed -i 's|-version-info [^ ]*|-avoid-version|g' lib/Makefile
         make -j"$JOBS" SUBDIRS="gen.tab lib"
@@ -127,7 +129,7 @@ if pkg-config --exists freetype2 && pkg-config --exists fribidi; then
             CC="$CC" CXX="$CXX" AR="$AR" RANLIB="$RANLIB" STRIP="$STRIP" NM="$NM" \
             CFLAGS="-O3 -fPIC -DANDROID" \
             LDFLAGS="-Wl,-z,max-page-size=16384${CRAFT_ROOT:+ -L$CRAFT_ROOT/lib -Wl,-rpath-link,$CRAFT_ROOT/lib}" \
-            ./configure --host=aarch64-linux-android --prefix="$PREFIX" \
+            ./configure --host="$NDK_TARGET_TRIPLE" --prefix="$PREFIX" \
                 --enable-shared --disable-static --disable-asm \
                 --disable-require-system-font-provider "$ASS_FC"
             python3 - Makefile <<'PY'
@@ -157,19 +159,31 @@ fi
 
 # 3a. libx264
 if [[ ! -f "$PREFIX/.codec-stamps/x264-ok" ]]; then
-    echo "=== Building libx264 (static -fPIC) ==="
+    echo "=== Building libx264 (static -fPIC, ${ABI}) ==="
     SRC="$WORK/x264-src"
     fetch_unpack "x264-master" "$X264_URL" "$SRC"
+    X264_AS_ENV=()
+    X264_AS_ARGS=()
+    if [[ "$IS_ARM64" == "1" ]]; then
+        X264_AS_ENV=(AS="$CC")
+    elif command -v nasm >/dev/null 2>&1; then
+        X264_AS_ENV=(AS=nasm)
+    elif command -v yasm >/dev/null 2>&1; then
+        X264_AS_ENV=(AS=yasm)
+    else
+        X264_AS_ARGS=(--disable-asm)
+    fi
     (
         cd "$SRC"
-        CC="$CC" AS="$CC" AR="$AR" RANLIB="$RANLIB" STRIP="$STRIP" \
+        CC="$CC" "${X264_AS_ENV[@]}" AR="$AR" RANLIB="$RANLIB" STRIP="$STRIP" \
         ./configure --prefix="$PREFIX" \
-            --host=aarch64-linux-android \
+            --host="$NDK_TARGET_TRIPLE" \
             --cross-prefix="$TOOLCHAIN/bin/llvm-" \
             --sysroot="$SYSROOT" \
             --enable-static --enable-pic --disable-cli \
             --disable-opencl --disable-avs --disable-swscale \
             --disable-lavf --disable-ffms --disable-gpac --disable-lsmash \
+            "${X264_AS_ARGS[@]}" \
             --extra-cflags="-O3 -fPIC"
         make -j"$JOBS"
         make install
@@ -204,17 +218,32 @@ pkg-config --exists x265 && EXTRA_FFMPEG_FLAGS+=(--enable-libx265)
 
 # 3c. libvpx (VP8 & VP9, static -fPIC)
 if [[ ! -f "$PREFIX/.codec-stamps/libvpx-${VPX_VERSION}-ok" ]]; then
-    echo "=== Building libvpx ${VPX_VERSION} (static -fPIC) ==="
+    echo "=== Building libvpx ${VPX_VERSION} (static -fPIC, ${ABI}) ==="
     SRC="$WORK/libvpx-src"
     fetch_unpack "libvpx-${VPX_VERSION}" "$VPX_URL" "$SRC"
+    VPX_AS_ENV=()
+    VPX_EXTRA_ARGS=(--enable-vp8 --enable-vp9 --enable-vp9-highbitdepth)
+    if [[ "$IS_ARM64" == "1" ]]; then
+        VPX_AS_ENV=(AS="$CC")
+        VPX_EXTRA_ARGS+=(--disable-neon-i8mm --disable-sve --disable-sve2)
+    else
+        VPX_EXTRA_ARGS+=(--disable-avx512)
+        if command -v nasm >/dev/null 2>&1; then
+            VPX_AS_ENV=(AS=nasm)
+        elif command -v yasm >/dev/null 2>&1; then
+            VPX_AS_ENV=(AS=yasm)
+        else
+            # No x86 assembler available: disable x86 SIMD safely
+            VPX_EXTRA_ARGS+=(--disable-mmx --disable-sse --disable-sse2 --disable-sse3 --disable-ssse3 --disable-sse4_1 --disable-avx --disable-avx2 --disable-avx512)
+        fi
+    fi
     (
         cd "$SRC"
-        CC="$CC" CXX="$CXX" AS="$CC" LD="$CXX" AR="$AR" NM="$NM" STRIP="$STRIP" RANLIB="$RANLIB" \
+        CC="$CC" CXX="$CXX" "${VPX_AS_ENV[@]}" LD="$CXX" AR="$AR" NM="$NM" STRIP="$STRIP" RANLIB="$RANLIB" \
         CFLAGS="-O3 -fPIC" CXXFLAGS="-O3 -fPIC" \
-        ./configure --target=arm64-android-gcc --prefix="$PREFIX" \
+        ./configure --target="$VPX_TARGET" --prefix="$PREFIX" \
             --enable-static --disable-shared --enable-pic \
-            --enable-vp8 --enable-vp9 --enable-vp9-highbitdepth \
-            --disable-neon-i8mm --disable-sve --disable-sve2 \
+            "${VPX_EXTRA_ARGS[@]}" \
             --disable-examples --disable-unit-tests --disable-docs --disable-tools \
             --disable-install-bins --disable-install-srcs
         make -j"$JOBS"
@@ -235,7 +264,7 @@ if [[ ! -f "$PREFIX/.codec-stamps/lame-${LAME_VERSION}-ok" ]]; then
         CC="$CC" CXX="$CXX" AR="$AR" RANLIB="$RANLIB" STRIP="$STRIP" NM="$NM" \
         ac_cv_func_malloc_0_nonnull=yes \
         CFLAGS="-O3 -fPIC -Wno-incompatible-function-pointer-types" \
-        ./configure --host=aarch64-unknown-linux-gnu --prefix="$PREFIX" \
+        ./configure --host="$GNU_HOST_TRIPLE" --prefix="$PREFIX" \
             --enable-static --disable-shared --with-pic \
             --disable-frontend --disable-decoder --disable-gtktest
         make -j"$JOBS"
@@ -324,7 +353,7 @@ if [[ ! -f "$PREFIX/.codec-stamps/theora-${THEORA_VERSION}-ok" ]]; then
         VORBISENC_CFLAGS="-I$PREFIX/include" VORBISENC_LIBS="-L$PREFIX/lib -lvorbisenc -lvorbis -lm" \
         CFLAGS="-O3 -fPIC -I$PREFIX/include -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types -Wno-int-conversion -Wno-deprecated-non-prototype" \
         LDFLAGS="-L$PREFIX/lib" \
-        ./configure --host=aarch64-unknown-linux-gnu --prefix="$PREFIX" \
+        ./configure --host="$GNU_HOST_TRIPLE" --prefix="$PREFIX" \
             --enable-static --disable-shared --with-pic \
             --disable-examples --disable-oggtest --disable-vorbistest \
             --disable-sdltest --disable-asm --disable-spec \
@@ -338,19 +367,23 @@ pkg-config --exists theoraenc theoradec && EXTRA_FFMPEG_FLAGS+=(--enable-libtheo
 
 # 3i. SVT-AV1 (libsvtav1 encoder, static -fPIC)
 if [[ ! -f "$PREFIX/.codec-stamps/svtav1-${SVTAV1_VERSION}-ok" ]]; then
-    echo "=== Building SVT-AV1 ${SVTAV1_VERSION} (static -fPIC) ==="
+    echo "=== Building SVT-AV1 ${SVTAV1_VERSION} (static -fPIC, ${ABI}) ==="
     SRC="$WORK/svtav1-src"
     BLD="$WORK/svtav1-build"
     fetch_unpack "svtav1-${SVTAV1_VERSION}" "$SVTAV1_URL" "$SRC"
     rm -rf "$BLD"
+    if [[ "$IS_ARM64" == "1" ]]; then
+        SVT_ARCH_ARGS=(-DENABLE_NEON=ON -DENABLE_NEON_DOTPROD=OFF -DENABLE_NEON_I8MM=OFF -DENABLE_SVE=OFF -DENABLE_SVE2=OFF)
+    else
+        SVT_ARCH_ARGS=(-DENABLE_NEON=OFF -DENABLE_NEON_DOTPROD=OFF -DENABLE_NEON_I8MM=OFF -DENABLE_SVE=OFF -DENABLE_SVE2=OFF -DENABLE_AVX512=OFF)
+    fi
     cmake -G Ninja -S "$SRC" -B "$BLD" \
         -DCMAKE_TOOLCHAIN_FILE="$CMAKE_TC" \
         -DANDROID_ABI="$ABI" -DANDROID_PLATFORM="android-${API}" -DANDROID_STL=c++_shared \
         -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PREFIX" \
         -DBUILD_SHARED_LIBS=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
         -DBUILD_APPS=OFF -DBUILD_TESTING=OFF \
-        -DENABLE_NEON=ON -DENABLE_NEON_DOTPROD=OFF -DENABLE_NEON_I8MM=OFF \
-        -DENABLE_SVE=OFF -DENABLE_SVE2=OFF -DCOMPILE_AS_CPP=OFF
+        "${SVT_ARCH_ARGS[@]}" -DCOMPILE_AS_CPP=OFF
     cmake --build "$BLD" --parallel "$JOBS"
     cmake --install "$BLD"
     touch "$PREFIX/.codec-stamps/svtav1-${SVTAV1_VERSION}-ok"
@@ -397,12 +430,22 @@ tar -xf "$TARBALL" -C "$WORK"
 
 (
     cd "$SRC_DIR"
+    FFMPEG_ARCH_ARGS=()
+    if [[ "$IS_ARM64" == "1" ]]; then
+        FFMPEG_ARCH_ARGS=(--arch="$FFMPEG_ARCH" --cpu="$FFMPEG_CPU" --enable-neon)
+    else
+        FFMPEG_ARCH_ARGS=(--arch="$FFMPEG_ARCH" --cpu="$FFMPEG_CPU")
+        if command -v nasm >/dev/null 2>&1 || command -v yasm >/dev/null 2>&1; then
+            FFMPEG_ARCH_ARGS+=(--enable-x86asm)
+        else
+            FFMPEG_ARCH_ARGS+=(--disable-x86asm --disable-inline-asm)
+        fi
+    fi
     if ! ./configure \
         --prefix="$PREFIX" \
         --enable-cross-compile \
         --target-os=android \
-        --arch=aarch64 \
-        --cpu=armv8-a \
+        "${FFMPEG_ARCH_ARGS[@]}" \
         --cc="$CC" \
         --cxx="$CXX" \
         --ar="$AR" \
@@ -417,7 +460,6 @@ tar -xf "$TARBALL" -C "$WORK"
         --disable-static \
         --enable-gpl \
         --enable-version3 \
-        --enable-neon \
         --enable-jni \
         --enable-mediacodec \
         --enable-hwaccel=h264_mediacodec,hevc_mediacodec,vp8_mediacodec,vp9_mediacodec,av1_mediacodec \

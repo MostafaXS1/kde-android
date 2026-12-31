@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cross-compile real KDE Breeze 6 QStyle plugin (breeze6) for Android arm64-v8a.
+# Cross-compile real KDE Breeze 6 QStyle plugin (breeze6) for Android arm64-v8a / x86_64.
 # Gives literal 1:1 desktop Kdenlive menu, context menu, scrollbar, slider, checkbox,
 # tab, button, and toolbar spacing/rendering (no QSS approximation needed).
 set -Eeuo pipefail
@@ -10,7 +10,9 @@ ECM_DIR="${3:?}"
 WORK="${4:-/tmp/qt-breeze-style-build}"
 KF6_EXTRA_PREFIX="${5:-}"
 API="${ANDROID_API:-28}"
-ABI="${ANDROID_ABI:-arm64-v8a}"
+_SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=abi.sh
+source "$_SCRIPT_DIR/abi.sh"
 JOBS="$(nproc 2>/dev/null || echo 4)"
 BREEZE_URL="https://invent.kde.org/plasma/breeze/-/archive/master/breeze-master.tar.gz"
 STAMP="breeze6-style-android-${ABI}-v1"

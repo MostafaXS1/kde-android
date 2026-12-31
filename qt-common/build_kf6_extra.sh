@@ -9,6 +9,9 @@ ECM_DIR="${3:?}"
 WORK="${4:-/tmp/kdenlive-kf6-extra-build}"
 KF_TAG="${KF_TAG:-v6.33.0}"
 API="${ANDROID_API:-28}"
+_SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=abi.sh
+source "$_SCRIPT_DIR/abi.sh"
 JOBS="$(nproc 2>/dev/null || echo 4)"
 
 NDK="${ANDROID_NDK_ROOT:-${ANDROID_NDK:-}}"
@@ -144,7 +147,7 @@ PY
 
     "$QT_CMAKE" -G Ninja -S "$SRC" -B "$BLD" \
         -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
-        -DANDROID_ABI=arm64-v8a \
+        -DANDROID_ABI="$ABI" \
         -DANDROID_PLATFORM="android-${API}" \
         -DANDROID_STL=c++_shared \
         -DCMAKE_BUILD_TYPE=Release \

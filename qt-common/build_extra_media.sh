@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cross-compile extra pure-C/C++ media & effect libraries (static -fPIC) for Android arm64-v8a:
+# Cross-compile extra pure-C/C++ media & effect libraries (static -fPIC) for Android arm64-v8a / x86_64:
 # - fftw3 (float + double) -> unlocks MLT plus: audiospectrum, dance, lightshow
 # - vid.stab v1.1.2        -> unlocks MLT vidstab (video stabilization)
 # - rubberband v4.0.0      -> unlocks MLT rbpitch (pitch-shift audio effects)
@@ -10,8 +10,9 @@ set -Eeuo pipefail
 PREFIX="${1:?Usage: build_extra_media.sh <install-prefix> <craft-root> [work-dir]}"
 CRAFT_ROOT="${2:?}"
 WORK="${3:-/tmp/qt-extra-media-build}"
-API="${ANDROID_API:-28}"
-ABI="${ANDROID_ABI:-arm64-v8a}"
+_SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=abi.sh
+source "$_SCRIPT_DIR/abi.sh"
 JOBS="$(nproc 2>/dev/null || echo 4)"
 
 FFTW_VERSION="3.3.10"
@@ -31,11 +32,12 @@ if [[ -f "$PREFIX/.extra-media-stamp" ]] && grep -q "$STAMP" "$PREFIX/.extra-med
     exit 0
 fi
 
+API="${ANDROID_API:-28}"
 NDK="${ANDROID_NDK_ROOT:-${ANDROID_NDK:-}}"
 [[ -n "$NDK" && -d "$NDK" ]] || { echo "ERROR: ANDROID_NDK_ROOT not set" >&2; exit 1; }
 TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64"
-CC="$TOOLCHAIN/bin/aarch64-linux-android${API}-clang"
-CXX="$TOOLCHAIN/bin/aarch64-linux-android${API}-clang++"
+CC="$TOOLCHAIN/bin/${NDK_TARGET_TRIPLE}${API}-clang"
+CXX="$TOOLCHAIN/bin/${NDK_TARGET_TRIPLE}${API}-clang++"
 AR="$TOOLCHAIN/bin/llvm-ar"
 RANLIB="$TOOLCHAIN/bin/llvm-ranlib"
 STRIP="$TOOLCHAIN/bin/llvm-strip"
@@ -136,7 +138,7 @@ if [[ ! -f "$PREFIX/.stamps/cairo-${CAIRO_VERSION}-ok" ]]; then
             (apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends meson) || true
     fi
     if command -v meson >/dev/null 2>&1; then
-        CROSS_FILE="$WORK/android-arm64.meson"
+        CROSS_FILE="$WORK/android-${ABI}.meson"
         cat > "$CROSS_FILE" <<EOF
 [binaries]
 c = '$CC'
@@ -151,8 +153,8 @@ needs_exe_wrapper = true
 
 [host_machine]
 system = 'android'
-cpu_family = 'aarch64'
-cpu = 'aarch64'
+cpu_family = '${CMAKE_PROCESSOR}'
+cpu = '${CMAKE_PROCESSOR}'
 endian = 'little'
 EOF
         if [[ ! -f "$PREFIX/.stamps/pixman-${PIXMAN_VERSION}-ok" ]]; then

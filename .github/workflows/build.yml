@@ -1,0 +1,530 @@
+name: Build Android Qt/KF6 APKs
+
+on:
+  push:
+    branches:
+      - '**'
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      apps:
+        description: 'Apps to build (comma or space separated, e.g. "kdenlive"; or "all")'
+        required: false
+        default: 'all'
+        type: string
+      arch:
+        description: 'Target ABIs (separate per-ABI APKs, never universal): both, arm64-v8a, or x86_64'
+        required: false
+        default: 'both'
+        type: choice
+        options:
+          - both
+          - arm64-v8a
+          - x86_64
+      publish_release:
+        description: 'Publish a GitHub Release with signed APK(s), SHA256SUMS.txt, and THIRD_PARTY_NOTICES.md'
+        required: false
+        default: false
+        type: boolean
+      release_tag:
+        description: 'Release tag (required if publish_release=true on manual dispatch, e.g. v0.20.0-beta)'
+        required: false
+        default: ''
+        type: string
+      version_name:
+        description: 'Override Android versionName (default: 27.03.70-android-unofficial)'
+        required: false
+        default: ''
+        type: string
+      version_code:
+        description: 'Override Android versionCode (default: 270370 + run_number)'
+        required: false
+        default: ''
+        type: string
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    name: Determine Build Targets
+    runs-on: ubuntu-latest
+    outputs:
+      apps: ${{ steps.set-matrix.outputs.apps }}
+      has_apps: ${{ steps.set-matrix.outputs.has_apps }}
+      apps_count: ${{ steps.set-matrix.outputs.apps_count }}
+      is_release: ${{ steps.set-matrix.outputs.is_release }}
+      abis: ${{ steps.set-matrix.outputs.abis }}
+      matrix: ${{ steps.set-matrix.outputs.matrix }}
+      expected_apks: ${{ steps.set-matrix.outputs.expected_apks }}
+    steps:
+      - name: Compute target apps and ABIs
+        id: set-matrix
+        env:
+          INPUT_APPS: ${{ github.event.inputs.apps }}
+          INPUT_ARCH: ${{ github.event.inputs.arch }}
+          EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REF: ${{ github.ref }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+
+          # Implemented Qt/KF6 adapters (add new app names here as each adapter lands)
+          ALL_APPS = [
+              "kdenlive",
+          ]
+
+          event = os.environ.get("EVENT_NAME", "")
+          ref = os.environ.get("GITHUB_REF", "")
+          raw_apps = (os.environ.get("INPUT_APPS") or "").strip()
+          commit_msg = (os.environ.get("COMMIT_MSG") or "").strip()
+          is_release = ref.startswith("refs/tags/")
+
+          # Architecture selection: every ABI is built and packaged as its own APK;
+          # universal APKs are never produced. Release tags build both arm64-v8a
+          # and x86_64 separately; workflow_dispatch uses the `arch` dropdown;
+          # pushes may carry [arch: both|arm|amd] (or [abi: ...], or an ABI token
+          # inside [ci: ...]/[build: ...]).
+          ALL_ABIS = ["arm64-v8a", "x86_64"]
+          ARM_ALIASES = {"arm64", "arm64-v8a", "aarch64", "arm", "arm64v8a"}
+          AMD_ALIASES = {"amd", "amd64", "x86", "x86_64", "x86-64", "x8664", "x64"}
+          BOTH_ALIASES = {"both", "all", "universal"}
+
+          def parse_abis(raw):
+              found = []
+              for tok in re.split(r"[\s,;+]+", (raw or "").strip().lower()):
+                  tok = tok.strip()
+                  if not tok:
+                      continue
+                  if tok in BOTH_ALIASES:
+                      return list(ALL_ABIS)
+                  if tok in AMD_ALIASES and "x86_64" not in found:
+                      found.append("x86_64")
+                  if (tok in ARM_ALIASES or tok.startswith("arm")) and "arm64-v8a" not in found:
+                      found.append("arm64-v8a")
+              if not found:
+                  return list(ALL_ABIS)
+              return [abi for abi in ALL_ABIS if abi in found]
+
+          explicit_arch_override = None
+          if is_release:
+              selected_abis = list(ALL_ABIS)
+          elif event == "workflow_dispatch":
+              selected_abis = parse_abis(os.environ.get("INPUT_ARCH", ""))
+          else:
+              arch_match = re.search(r"\[(?:arch|abi):\s*([^\]]+)\]", commit_msg, re.IGNORECASE)
+              if arch_match:
+                  explicit_arch_override = arch_match.group(1)
+                  selected_abis = parse_abis(explicit_arch_override)
+              else:
+                  selected_abis = list(ALL_ABIS)
+
+          # 1. Tag pushes (v* release tags) always build all apps for all ABIs
+          if ref.startswith("refs/tags/"):
+              selected_apps = ALL_APPS
+              has_apps = True
+
+          # 2. Manual workflow_dispatch
+          elif event == "workflow_dispatch":
+              tokens = re.split(r"[\s,;]+", raw_apps.strip()) if raw_apps else []
+              clean_tokens = [t.strip().lower().lstrip("-") for t in tokens if t.strip()]
+              is_all = not clean_tokens or "all" in clean_tokens
+              if is_all:
+                  selected_apps = ALL_APPS
+                  has_apps = True
+              else:
+                  selected = [app for app in ALL_APPS if app in clean_tokens]
+                  if not selected:
+                      selected_apps = ALL_APPS
+                      has_apps = True
+                  else:
+                      selected_apps = selected
+                      has_apps = True
+
+          # 3. Push events (inspect commit message)
+          else:
+              skip_markers = ("[skip ci]", "[ci skip]", "[build: none]", "[ci: none]", "[build: skip]", "[ci: skip]")
+              if any(marker in commit_msg.lower() for marker in skip_markers):
+                  selected_apps = ["none"]
+                  has_apps = False
+              else:
+                  match = re.search(r"\[(?:build|ci):\s*([^\]]+)\]", commit_msg, re.IGNORECASE)
+                  if match:
+                      tokens = re.split(r"[\s,;]+", match.group(1).strip())
+                      clean_tokens = [t.strip().lower().lstrip("-") for t in tokens if t.strip()]
+
+                      # Allow inline ABI flags inside [ci: ...]/[build: ...] (e.g.
+                      # [ci: kdenlive, arm] or [ci: kdenlive, amd]). Exclude "all"
+                      # here because in [ci: all] it means all apps, not both ABIs.
+                      if explicit_arch_override is None:
+                          inline_abi_tokens = [
+                              t for t in clean_tokens
+                              if t in ARM_ALIASES or t in AMD_ALIASES or t == "both"
+                          ]
+                          if inline_abi_tokens:
+                              selected_abis = parse_abis(" ".join(inline_abi_tokens))
+                              clean_tokens = [t for t in clean_tokens if t not in inline_abi_tokens]
+
+                      if not clean_tokens or "all" in clean_tokens:
+                          selected_apps = ALL_APPS
+                          has_apps = True
+                      else:
+                          selected = [app for app in ALL_APPS if app in clean_tokens]
+                          if not selected:
+                              selected_apps = ALL_APPS
+                              has_apps = True
+                          else:
+                              selected_apps = selected
+                              has_apps = True
+                  else:
+                      # Default push behavior without commit directive: build all
+                      selected_apps = ALL_APPS
+                      has_apps = True
+
+          matrix_entries = []
+          if has_apps:
+              for selected_app in selected_apps:
+                  for abi in selected_abis:
+                      matrix_entries.append({"app": selected_app, "abi": abi})
+          else:
+              matrix_entries = [{"app": "none", "abi": "arm64-v8a"}]
+          expected_apks = len(selected_apps) * len(selected_abis) if has_apps else 0
+
+          out_file = os.environ.get("GITHUB_OUTPUT", "")
+          if out_file:
+              with open(out_file, "a", encoding="utf-8") as f:
+                  f.write(f"apps={json.dumps(selected_apps)}\n")
+                  f.write(f"has_apps={'true' if has_apps else 'false'}\n")
+                  f.write(f"apps_count={len(selected_apps) if has_apps else 0}\n")
+                  f.write(f"is_release={'true' if is_release else 'false'}\n")
+                  f.write(f"abis={','.join(selected_abis)}\n")
+                  f.write(f"matrix={json.dumps(matrix_entries)}\n")
+                  f.write(f"expected_apks={expected_apks}\n")
+
+          print(f"Target apps ({len(selected_apps) if has_apps else 0}): {selected_apps if has_apps else []}")
+          print(f"Has apps: {has_apps}")
+          print(f"Is release: {is_release}")
+          print(f"Target ABIs: {selected_abis}")
+          print(f"Matrix entries: {matrix_entries}")
+          print(f"Expected APK files: {expected_apks}")
+          PY
+
+  build:
+    name: Build ${{ matrix.app }} (${{ matrix.abi }})
+    needs: [prepare]
+    if: needs.prepare.outputs.has_apps == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: ${{ needs.prepare.outputs.is_release == 'true' }}
+      matrix:
+        include: ${{ fromJson(needs.prepare.outputs.matrix) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Free runner disk space
+        run: |
+          df -h
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android \
+            /usr/local/share/boost /opt/hostedtoolcache/CodeQL \
+            /usr/share/swift /usr/local/graalvm || true
+          sudo docker image prune -af || true
+          df -h
+
+      - name: Resolve Android version metadata
+        id: ver
+        env:
+          INPUT_VERSION_NAME: ${{ inputs.version_name }}
+          INPUT_VERSION_CODE: ${{ inputs.version_code }}
+          GITHUB_REF: ${{ github.ref }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$INPUT_VERSION_NAME" ]]; then
+            VER_NAME="$INPUT_VERSION_NAME"
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF_NAME#v}"
+            VER_NAME="27.03.70-android-${TAG}-unofficial"
+          else
+            VER_NAME="27.03.70-android-unofficial"
+          fi
+          if [[ -n "$INPUT_VERSION_CODE" ]]; then
+            VER_CODE="$INPUT_VERSION_CODE"
+          else
+            VER_CODE="$((270370 + GITHUB_RUN_NUMBER))"
+          fi
+          echo "version_name=$VER_NAME" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VER_CODE" >> "$GITHUB_OUTPUT"
+          echo "Building ${{ matrix.app }} (${{ matrix.abi }}) versionName=$VER_NAME versionCode=$VER_CODE"
+
+      - name: Restore per-ABI deps cache
+        id: cache-deps
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .kdenlive-cache/${{ matrix.abi }}
+          key: kdenlive-android-deps-v7-${{ matrix.abi }}-qt611-${{ hashFiles('qt-common/build_*.sh', 'qt-common/patch_mlt.py', 'qt-common/craft.ini', 'adapters/kdenlive/craft.ini') }}
+          restore-keys: |
+            kdenlive-android-deps-v7-${{ matrix.abi }}-qt611-
+            ${{ matrix.abi == 'arm64-v8a' && 'kdenlive-android-deps-v6-qt611-' || 'kdenlive-android-deps-v7-x86_64-unmatched-' }}
+            ${{ matrix.abi == 'arm64-v8a' && 'kdenlive-android-deps-v5-qt611-' || 'kdenlive-android-deps-v7-x86_64-unmatched-' }}
+            ${{ matrix.abi == 'arm64-v8a' && 'kdenlive-android-deps-v4-qt611-' || 'kdenlive-android-deps-v7-x86_64-unmatched-' }}
+
+      - name: Normalize legacy arm64 cache layout
+        run: |
+          set -euo pipefail
+          ABI="${{ matrix.abi }}"
+          mkdir -p ".kdenlive-cache/${ABI}"
+          if [ "$ABI" = "arm64-v8a" ] && [ -d ".kdenlive-cache/kde-deps-arm64" ] && [ ! -d ".kdenlive-cache/arm64-v8a/kde-deps-arm64" ]; then
+            echo "Migrating legacy arm64 cache entries into .kdenlive-cache/arm64-v8a/"
+            for d in kde-deps-arm64 kddw-arm64 kf6-extra-arm64 breeze-icons breeze-style-arm64 sdl2-arm64 extra-media-arm64 frei0r-arm64 ffmpeg-mediacodec-arm64 mlt-arm64; do
+              if [ -d ".kdenlive-cache/$d" ]; then
+                mv ".kdenlive-cache/$d" ".kdenlive-cache/arm64-v8a/"
+              fi
+            done
+          fi
+          rm -rf ".kdenlive-cache/${ABI}/craftroot" || true
+          ls -la ".kdenlive-cache/${ABI}" || true
+
+      - name: Pull KDE android-qt611-ci image
+        run: |
+          PULLED=0
+          for i in 1 2 3 4 5; do
+            if docker pull invent-registry.kde.org/sysadmin/ci-images/android-qt611-ci:latest; then
+              PULLED=1
+              break
+            fi
+            echo "docker pull attempt $i failed; retrying in $((i*10))s..."
+            sleep $((i*10))
+          done
+          test "$PULLED" = 1
+          df -h
+
+      - name: Build ${{ matrix.app }} (${{ matrix.abi }}) APK inside KDE Qt6 Android container
+        env:
+          APP_NAME: ${{ matrix.app }}
+          ABI: ${{ matrix.abi }}
+          KDENLIVE_KEYSTORE_BASE64: ${{ secrets.KDENLIVE_KEYSTORE_BASE64 }}
+          KDENLIVE_KEYSTORE_PASSWORD: ${{ secrets.KDENLIVE_KEYSTORE_PASSWORD }}
+          KDENLIVE_KEY_ALIAS: ${{ secrets.KDENLIVE_KEY_ALIAS }}
+          KDENLIVE_KEY_PASSWORD: ${{ secrets.KDENLIVE_KEY_PASSWORD }}
+          KDENLIVE_VERSION_NAME: ${{ steps.ver.outputs.version_name }}
+          KDENLIVE_VERSION_CODE: ${{ steps.ver.outputs.version_code }}
+          EXPECTED_CERT_SHA256: ${{ secrets.KDENLIVE_KEYSTORE_BASE64 != '' && 'B5:BB:D2:D5:1C:13:D3:FD:08:A9:05:23:92:72:2E:54:F7:3B:6F:71:8F:D1:82:66:26:52:17:6B:5F:FD:18:CC' || '' }}
+        run: |
+          set -euo pipefail
+          mkdir -p ".kdenlive-cache/${ABI}" output logs
+          chmod +x build.sh qt-common/*.sh qt-common/*.py adapters/kdenlive/*.sh adapters/kdenlive/*.py
+          rm -f output/*.apk output/*.tmp output/SHA256SUMS.txt
+          docker run --rm --user root \
+            -v "$GITHUB_WORKSPACE:/ws" \
+            -e WS=/ws \
+            -e CACHE_DIR="/ws/.kdenlive-cache/${ABI}" \
+            -e ANDROID_ABI="${ABI}" \
+            -e KDENLIVE_KEYSTORE_BASE64 \
+            -e KDENLIVE_KEYSTORE_PASSWORD \
+            -e KDENLIVE_KEY_ALIAS \
+            -e KDENLIVE_KEY_PASSWORD \
+            -e KDENLIVE_VERSION_NAME \
+            -e KDENLIVE_VERSION_CODE \
+            -e EXPECTED_CERT_SHA256 \
+            invent-registry.kde.org/sysadmin/ci-images/android-qt611-ci:latest \
+            bash /ws/build.sh "$APP_NAME" --abi "$ABI" 2>&1 | tee "logs/${APP_NAME}-${ABI}-build.log"
+          APK_PATH="output/${APP_NAME}-${ABI}.apk"
+          test -s "$APK_PATH"
+          (cd output && sha256sum "${APP_NAME}-${ABI}.apk" > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          echo "APK size: $(stat -c%s "$APK_PATH") bytes"
+
+      - name: Save per-ABI deps cache (even on APK failure)
+        if: always() && steps.cache-deps.outputs.cache-matched-key != steps.cache-deps.outputs.cache-primary-key
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .kdenlive-cache/${{ matrix.abi }}
+          key: ${{ steps.cache-deps.outputs.cache-primary-key }}
+
+      - name: Upload ${{ matrix.app }} (${{ matrix.abi }}) APK artifact
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ matrix.app }}-${{ matrix.abi }}-apk
+          path: |
+            output/${{ matrix.app }}-${{ matrix.abi }}.apk
+            output/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ matrix.app }}-${{ matrix.abi }}-build-logs
+          path: logs/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Report build log tail on failure
+        if: failure()
+        env:
+          APP_NAME: ${{ matrix.app }}
+          ABI: ${{ matrix.abi }}
+        run: |
+          {
+            echo "### Build log (tail) — ${APP_NAME} (${ABI})"
+            echo '```text'
+            tail -n 150 "logs/${APP_NAME}-${ABI}-build.log" 2>/dev/null || echo "no build log was written"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  bundle:
+    name: Bundle APKs & Release
+    needs: [prepare, build]
+    if: always() && !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.has_apps == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Download per-ABI APK artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        continue-on-error: true
+        with:
+          path: dist
+          pattern: '*-apk'
+          merge-multiple: true
+
+      - name: Validate APKs and generate combined SHA256SUMS.txt
+        id: validate
+        env:
+          EXPECTED_APKS: ${{ needs.prepare.outputs.expected_apks }}
+          BUILD_RESULT: ${{ needs.build.result }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          rm -f dist/SHA256SUMS.txt dist/SHA256SUMS-*.txt
+          valid_count=0
+          for apk in dist/*.apk; do
+            [ -f "$apk" ] || continue
+            base="$(basename "$apk")"
+            case "$base" in
+              *-arm64-v8a.apk|*-x86_64.apk) ;;
+              *)
+                echo "::error::Unexpected APK filename (universal or unknown ABI): $base"
+                exit 1
+                ;;
+            esac
+            size=$(stat -c%s "$apk" 2>/dev/null || echo 0)
+            if [ "$size" -lt 1000000 ]; then
+              echo "::error::APK $apk is too small ($size bytes)"
+              exit 1
+            fi
+            if ! unzip -tq "$apk" >/dev/null 2>&1; then
+              echo "::error::APK $apk failed zip integrity check"
+              exit 1
+            fi
+            valid_count=$((valid_count + 1))
+            digest=$(sha256sum "$apk" | awk '{print $1}')
+            echo "Valid APK: $base | ${size} bytes ($(( size / 1048576 )) MB) | sha256=$digest"
+          done
+          if [ "$BUILD_RESULT" != "success" ] || [ "$valid_count" -lt "${EXPECTED_APKS:-1}" ]; then
+            echo "::error::Build failed ($BUILD_RESULT) or missing APKs: found $valid_count, expected ${EXPECTED_APKS:-1}"
+            exit 1
+          fi
+          (cd dist && sha256sum *.apk | sort -k2 > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          cp -f THIRD_PARTY_NOTICES.md dist/THIRD_PARTY_NOTICES.md
+          echo "valid_count=$valid_count" >> "$GITHUB_OUTPUT"
+          echo "has_apks=true" >> "$GITHUB_OUTPUT"
+
+      - name: Upload combined APK + checksums + notices artifact
+        if: steps.validate.outputs.has_apks == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: kdenlive-all-apks
+          path: |
+            dist/*.apk
+            dist/SHA256SUMS.txt
+            dist/THIRD_PARTY_NOTICES.md
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release (v* tag or manual dispatch)
+        if: success() && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true))
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+          GITHUB_REF: ${{ github.ref }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          TAG="$INPUT_RELEASE_TAG"
+          if [ -z "$TAG" ] && [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            TAG="$GITHUB_REF_NAME"
+          fi
+          if [ -z "$TAG" ]; then
+            echo "::error::release_tag is required when publishing via workflow_dispatch"
+            exit 1
+          fi
+          cat > dist/RELEASE_NOTES.md <<EOF
+          **Unofficial** community Android (separate \`arm64-v8a\` and \`x86_64\` APKs, minSdk 28) build of KDE Kdenlive (\`com.anything.kdenlive\`). Not affiliated with or endorsed by KDE.
+
+          ### Highlights
+          - Native KDE **Breeze 6 \`QStyle\`** (1:1 desktop menu/context-menu spacing)
+          - In-process Breeze/KWin 6-styled popup window manager (\`PlasmaPopupWM\`)
+          - Hardware \`MediaCodec\` (\`h264\`, \`hevc\`, \`vp8\`, \`vp9\`, \`av1\`) + bundled software codecs (\`libx264\`, \`libx265\`, \`libvpx\`, \`libsvtav1\`, \`libmp3lame\`, \`libvorbis\`, \`libopus\`, \`libtheora\`)
+          - MLT 7.42.0 with \`vid.stab\`, \`rubberband\`, \`fftw3\`, \`glaxnimate\`, and Frei0r plugins (including Cairo)
+          - Built-in \`ffmpeg\`, \`ffprobe\`, and \`ffplay\` (\`SDL2\`)
+          - Signed with persistent release key (\`com.anything.kdenlive\`) for in-place updates
+
+          ### Limitations & Notes
+          - Separate per-ABI APKs (\`kdenlive-arm64-v8a.apk\` and \`kdenlive-x86_64.apk\`); no universal APK is produced. Vendor desktop GPU encoders (\`NVENC\`/\`AMF\`/\`QSV\`/\`VAAPI\`/\`VideoToolBox\`) do not exist on Android.
+          - Real KDE KWin 6 cannot run in-process on Android; \`PlasmaPopupWM\` provides Breeze/KWin 6-styled window chrome.
+          - Optional effect families not bundled: \`ladspa\`, \`sox\`, \`bigsh0t\`, \`gavl\`, \`opencv\`, \`movit\`.
+
+          ### License & Source Availability (GPLv3)
+          These APKs include GPLv2+/GPLv3/LGPL components (Kdenlive, FFmpeg \`--enable-gpl --enable-version3\`, \`libx264\`, \`libx265\`, \`vid.stab\`, Frei0r, Rubber Band, FFTW3, MLT, KDE Breeze/KF6/Qt6).
+          See attached \`THIRD_PARTY_NOTICES.md\` and the full build scripts in this repository tag (\`${TAG}\`).
+
+          ### Checksums
+          \`\`\`
+          $(cat dist/SHA256SUMS.txt)
+          \`\`\`
+          EOF
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.apk dist/SHA256SUMS.txt dist/THIRD_PARTY_NOTICES.md --clobber
+          else
+            gh release create "$TAG" dist/*.apk dist/SHA256SUMS.txt dist/THIRD_PARTY_NOTICES.md \
+              --title "Kdenlive Android ${TAG} (Unofficial)" \
+              --notes-file dist/RELEASE_NOTES.md \
+              --target "${GITHUB_SHA}"
+          fi
+
+      - name: Download failed build logs
+        if: failure()
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        continue-on-error: true
+        with:
+          path: failed-logs
+          pattern: '*-build-logs'
+          merge-multiple: true
+
+      - name: Upload collected failed build logs
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: failed-build-logs
+          path: failed-logs/
+          if-no-files-found: ignore

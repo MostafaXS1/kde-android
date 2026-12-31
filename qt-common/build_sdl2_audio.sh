@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cross-compile SDL2 2.32.2 (arm64-v8a, shared) for MLT's sdl2_audio consumer
+# Cross-compile SDL2 2.32.2 (arm64-v8a / x86_64, shared) for MLT's sdl2_audio consumer
 # using Android's native AAudio/OpenSL ES audio backend (modeled on Krita Android).
 set -Eeuo pipefail
 
@@ -8,10 +8,13 @@ WORK="${2:-/tmp/kdenlive-sdl2-build}"
 SDL_VERSION="${SDL_VERSION:-2.32.2}"
 SDL_URL="https://github.com/libsdl-org/SDL/releases/download/release-${SDL_VERSION}/SDL2-${SDL_VERSION}.tar.gz"
 API="${ANDROID_API:-28}"
+_SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=abi.sh
+source "$_SCRIPT_DIR/abi.sh"
 JOBS="$(nproc 2>/dev/null || echo 4)"
 
 if [[ -f "$PREFIX/lib/libSDL2.so" && -f "$PREFIX/java/org/libsdl/app/SDLAudioManager.java" ]]; then
-    echo "SDL2 ${SDL_VERSION} already installed in $PREFIX"
+    echo "SDL2 ${SDL_VERSION} (${ABI}) already installed in $PREFIX"
     exit 0
 fi
 
@@ -56,7 +59,7 @@ PY
 
 cmake -G Ninja -S "$SRC" -B "$BLD" \
     -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
-    -DANDROID_ABI=arm64-v8a \
+    -DANDROID_ABI="$ABI" \
     -DANDROID_PLATFORM="android-${API}" \
     -DANDROID_STL=c++_shared \
     -DCMAKE_BUILD_TYPE=Release \

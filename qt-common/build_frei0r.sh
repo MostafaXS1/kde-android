@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cross-compile Frei0r v3.10.0 video effects/transitions for Android arm64-v8a.
+# Cross-compile Frei0r v3.10.0 video effects/transitions for Android arm64-v8a / x86_64.
 # Auto-enables Cairo plugins when cairo.pc is present in optional extra-media prefix.
 # Plugins are packaged into nativeLibraryDir as lib_frei0r_<name>.so so Android extracts them
 # and MLT's patched frei0r factory loads them via FREI0R_PATH.
@@ -10,7 +10,9 @@ WORK="${2:-/tmp/qt-frei0r-build}"
 EXTRA_MEDIA_PREFIX="${3:-}"
 CRAFT_ROOT="${4:-}"
 API="${ANDROID_API:-28}"
-ABI="${ANDROID_ABI:-arm64-v8a}"
+_SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=abi.sh
+source "$_SCRIPT_DIR/abi.sh"
 JOBS="$(nproc 2>/dev/null || echo 4)"
 
 FREI0R_VERSION="${FREI0R_VERSION:-3.10.0}"

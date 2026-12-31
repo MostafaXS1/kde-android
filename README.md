@@ -1,13 +1,14 @@
 # kdenlive-android
 
-Reusable **Qt 6 / KDE Frameworks 6 Android builder** (`arm64-v8a`) shipping **[KDE Kdenlive](https://invent.kde.org/multimedia/kdenlive)** with OpenGL ES 3.0 preview, Android MediaCodec hardware acceleration, full software codecs, native KDE Breeze 6 styling, and an extensible `adapters/<app>/` layout so additional Qt/KF6 desktop apps can be added cleanly.
+Reusable **Qt 6 / KDE Frameworks 6 Android builder** (`arm64-v8a` and `x86_64`, separate per-ABI APKs, never universal) shipping **[KDE Kdenlive](https://invent.kde.org/multimedia/kdenlive)** with OpenGL ES 3.0 preview, Android MediaCodec hardware acceleration, full software codecs, native KDE Breeze 6 styling, and an extensible `adapters/<app>/` layout so additional Qt/KF6 desktop apps can be added cleanly.
 
 ## Repository Layout
 
 ```text
 kdenlive-android/
-├── build.sh                        # Entry point: ./build.sh <app> [--abi arm64-v8a]
+├── build.sh                        # Entry point: ./build.sh <app> [--abi arm64-v8a|x86_64]
 ├── qt-common/                      # Shared Qt6/KF6 Android runtime, codecs & builder
+│   ├── abi.sh                      # Shared ABI normalization (arm64-v8a / x86_64)
 │   ├── build-qt-app.sh             # Generic multi-stage container build driver
 │   ├── craft.ini                   # Shared KDE Craft Qt6 Android config
 │   ├── build_breeze_icons.sh       # Deduplicated Breeze Dark icon bundle (.rcc)
@@ -32,7 +33,7 @@ kdenlive-android/
 │       ├── ci_build.sh             # Thin wrapper calling qt-common/build-qt-app.sh kdenlive
 │       └── android/                # AndroidManifest.xml, build.gradle, KdenliveActivity.java, icons
 └── .github/workflows/
-    └── kdenlive.yml                # GitHub Actions CI build (arm64-v8a)
+    └── build.yml                   # GitHub Actions CI matrix (arm64-v8a + x86_64) & releases
 ```
 
 ## Capabilities
@@ -50,21 +51,37 @@ Inside `invent-registry.kde.org/sysadmin/ci-images/android-qt611-ci:latest`:
 
 ```bash
 ./build.sh kdenlive --abi arm64-v8a
+./build.sh kdenlive --abi x86_64
 ```
 
-Or trigger the `Build Kdenlive Android` workflow on GitHub Actions.
+- `arm64-v8a` uses the prebuilt Qt6/KF6 prefix shipped in `android-qt611-ci` (`/home/user/android-arm64-clang`).
+- `x86_64` bootstraps the `android-x86_64-clang` Qt6/KF6 prefix via Craft binary cache (`files.kde.org/craft/Qt6`) and caches it under `.kdenlive-cache/x86_64`.
+- Every APK is strictly single-ABI (`kdenlive-arm64-v8a.apk` or `kdenlive-x86_64.apk`); universal APKs are never produced.
+
+### GitHub Actions CI Directives
+
+`.github/workflows/build.yml` builds separate per-ABI APKs (`arm64-v8a` and `x86_64`) and accepts `artcraft-android`-style commit directives on `push`:
+
+- `[ci: kdenlive, arm]` — build `arm64-v8a` only
+- `[ci: kdenlive, amd]` — build `x86_64` only
+- `[ci: kdenlive, both]` — build both `arm64-v8a` and `x86_64`
+- `[build: ...]` — alias for `[ci: ...]`
+- `[arch: arm|amd|both]` / `[abi: arm|amd|both]` — override target ABIs
+- `[skip ci]`, `[ci skip]`, `[ci: none]`, `[build: none]` — skip the build
+- `workflow_dispatch` (`apps`, `arch`, `publish_release`, `release_tag`, `version_name`, `version_code`)
+- `v*` tag pushes — build both ABIs and publish a GitHub Release with signed APKs, `SHA256SUMS.txt`, and `THIRD_PARTY_NOTICES.md`
 
 ## Adding Another Qt/KF6 App
 
-1. Create `adapters/<app>/app.conf` defining `APP_NAME`, `APP_TITLE`, `APP_ID`, `UPSTREAM_GIT`, `BUILD_TARGETS`, `MAIN_TARGET`, `APK_FILENAME`, `ANDROID_PKG_DIR`, `QT_FEATURES`, `EXTRA_CMAKE_ARGS`, and `CRAFT_PKGS`.
+1. Create `adapters/<app>/app.conf` defining `APP_NAME`, `APP_TITLE`, `APP_ID`, `UPSTREAM_GIT`, `BUILD_TARGETS`, `MAIN_TARGET`, `APK_FILENAME` (leave empty to derive `<app>-<abi>.apk`), `ANDROID_PKG_DIR`, `QT_FEATURES`, `EXTRA_CMAKE_ARGS`, and `CRAFT_PKGS`.
 2. Create `adapters/<app>/prepare.sh` to copy `qt-common/plasma_android.h`, apply any app-specific patches, and stage `adapters/<app>/android/`.
-3. Add a thin `.github/workflows/<app>.yml` invoking `bash /ws/qt-common/build-qt-app.sh <app>`.
+3. Add `<app>` to `ALL_APPS` in `.github/workflows/build.yml` so both ABIs build in the matrix.
 
 ## Signing & Releases
 
-- Package ID: `com.anything.kdenlive` (`arm64-v8a`, `minSdk = 28`, `targetSdk = 36`).
+- Package ID: `com.anything.kdenlive` (`arm64-v8a` and `x86_64`, `minSdk = 28`, `targetSdk = 36`).
 - Persistent release signing uses GitHub Actions secrets: `KDENLIVE_KEYSTORE_BASE64`, `KDENLIVE_KEYSTORE_PASSWORD`, `KDENLIVE_KEY_ALIAS`, and optional `KDENLIVE_KEY_PASSWORD`. Without them, CI falls back to an ephemeral keystore and warns loudly.
-- Pushing a `v*` tag (or running `workflow_dispatch` with `publish_release=true` and `release_tag`) publishes a signed GitHub Release with `SHA256SUMS.txt` and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- Pushing a `v*` tag (or running `workflow_dispatch` with `publish_release=true` and `release_tag`) publishes a signed GitHub Release with both per-ABI APKs, combined `SHA256SUMS.txt`, and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - Default `versionName`: `27.03.70-android-unofficial` (clearly marked as an unofficial port; overridable via `KDENLIVE_VERSION_NAME` / `KDENLIVE_VERSION_CODE`).
 
 ## License & Notices

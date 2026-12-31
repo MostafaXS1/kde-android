@@ -7,6 +7,7 @@
 #
 # Reads declarative settings from adapters/<app-name>/app.conf and calls
 # adapters/<app-name>/prepare.sh so new Qt/KF6 apps can be added cleanly.
+# Supports ANDROID_ABI=arm64-v8a or x86_64 (separate per-ABI APKs, never universal).
 set -Eeuo pipefail
 
 APP="${1:-kdenlive}"
@@ -18,10 +19,13 @@ CONF="$ADAPTER/app.conf"
 [[ -f "$CONF" ]] || { echo "ERROR: Missing adapter manifest $CONF" >&2; exit 1; }
 # shellcheck disable=SC1090
 source "$CONF"
+# Resolve canonical ABI variables (arm64-v8a / x86_64)
+# shellcheck source=abi.sh
+source "$COMMON/abi.sh"
+ANDROID_ABI="$ABI"
 
 APP_NAME="${APP_NAME:-$APP}"
 APP_TITLE="${APP_TITLE:-$APP_NAME}"
-ANDROID_ABI="${ANDROID_ABI:-arm64-v8a}"
 ANDROID_PKG_DIR="${ANDROID_PKG_DIR:-android-${APP_NAME}}"
 APK_FILENAME="${APK_FILENAME:-${APP_NAME}-${ANDROID_ABI}.apk}"
 MAIN_TARGET="${MAIN_TARGET:-$APP_NAME}"
@@ -29,8 +33,8 @@ BUILD_TARGETS="${BUILD_TARGETS:-$MAIN_TARGET}"
 KEYSTORE_ENV_PREFIX="${KEYSTORE_ENV_PREFIX:-$(echo "$APP_NAME" | tr '[:lower:]-' '[:upper:]_')}"
 QT_FEATURES="${QT_FEATURES:-breeze_icons breeze_style kddw kf6_extra}"
 
-CACHE_DIR="${CACHE_DIR:-$WS/.kdenlive-cache}"
-WORK_DIR="${WORK_DIR:-/tmp/${APP_NAME}-work}"
+CACHE_DIR="${CACHE_DIR:-$WS/.kdenlive-cache/$ANDROID_ABI}"
+WORK_DIR="${WORK_DIR:-/tmp/${APP_NAME}-work-${ANDROID_ABI}}"
 OUT_DIR="$WS/output"
 LOG_DIR="$WS/logs"
 JOBS="$(nproc 2>/dev/null || echo 4)"
@@ -54,6 +58,7 @@ if [[ -f /var/lib/ci-files/setup-environment.sh ]]; then
     source /var/lib/ci-files/setup-environment.sh
 fi
 export ANDROID_NDK_ROOT="${ANDROID_NDK_ROOT:-${ANDROID_NDK:-/opt/android-sdk/ndk/30.0.16248370}}"
+export ANDROID_NDK="${ANDROID_NDK:-$ANDROID_NDK_ROOT}"
 export ANDROID_HOME="${ANDROID_HOME:-/opt/android-sdk}"
 export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
 export QT_HOST_PATH="${QT_HOST_PATH:-/opt/nativetooling}"
@@ -63,31 +68,44 @@ export ANDROID_ABI
 API="${ANDROID_API:-28}"
 echo "Resolved ANDROID_NDK_ROOT=$ANDROID_NDK_ROOT API=$API"
 
-# Locate prebuilt Craft root in android-qt611-ci
+# Locate prebuilt Craft root in android-qt611-ci for this ABI (or choose writable target path for bootstrap)
 CRAFT_ROOT=""
-for cand in /home/user/android-arm64-clang /root/android-arm64-clang /home/user/CraftRoot/android-arm64-clang; do
+for cand in "/home/user/${CRAFT_ROOT_NAME}" "/root/${CRAFT_ROOT_NAME}" "/home/user/CraftRoot/${CRAFT_ROOT_NAME}" "/opt/${CRAFT_ROOT_NAME}"; do
     if [[ -d "$cand/lib/cmake/Qt6" ]]; then
         CRAFT_ROOT="$cand"
         break
     fi
 done
 if [[ -z "$CRAFT_ROOT" ]]; then
-    FOUND="$(find /home /root /opt -maxdepth 5 -path '*/lib/cmake/Qt6/Qt6Config.cmake' 2>/dev/null | head -n 1 || true)"
-    [[ -n "$FOUND" ]] && CRAFT_ROOT="$(dirname "$(dirname "$(dirname "$(dirname "$FOUND")")")")"
+    if [[ -d /home/user && -w /home/user ]]; then
+        CRAFT_ROOT="/home/user/${CRAFT_ROOT_NAME}"
+    elif [[ -d /root && -w /root ]]; then
+        CRAFT_ROOT="/root/${CRAFT_ROOT_NAME}"
+    else
+        CRAFT_ROOT="/tmp/${CRAFT_ROOT_NAME}"
+    fi
 fi
-echo "CRAFT_ROOT=${CRAFT_ROOT:-<not-found>}"
-[[ -n "$CRAFT_ROOT" && -d "$CRAFT_ROOT" ]] || { echo "ERROR: Could not locate Qt6 Android prefix" >&2; exit 1; }
+echo "CRAFT_ROOT=${CRAFT_ROOT} (target=${CRAFT_TARGET})"
 
 # ------------------------------------------------------------------
-# Stage 1: Craft KF6 + Qt6 Dependencies (cached)
+# Stage 1: Craft KF6 + Qt6 Dependencies (cached per-ABI)
 # ------------------------------------------------------------------
-DEPS_PREFIX="$CACHE_DIR/kde-deps-arm64"
+DEPS_PREFIX="${DEPS_PREFIX:-$CACHE_DIR/kde-deps-${ABI_SLUG}}"
 mkdir -p "$DEPS_PREFIX"
-echo "=== Stage 1: Craft KF6 & Qt6 Dependencies ==="
+echo "=== Stage 1: Craft KF6 & Qt6 Dependencies ($ANDROID_ABI) ==="
 if [[ -f "$DEPS_PREFIX/.kdenlive-deps-ok" && -d "$DEPS_PREFIX/prefix/lib/cmake/KF6CoreAddons" && -d "$DEPS_PREFIX/prefix/metatypes" ]]; then
-    echo "Restoring cached KF6/Qt6 deps prefix into $CRAFT_ROOT..."
+    echo "Restoring cached KF6/Qt6 deps prefix ($ANDROID_ABI) into $CRAFT_ROOT..."
+    mkdir -p "$CRAFT_ROOT"
     cp -a --remove-destination "$DEPS_PREFIX/prefix/." "$CRAFT_ROOT/"
+elif [[ "$IS_ARM64" == "1" && -d "$CRAFT_ROOT/lib/cmake/Qt6" && -d "$CRAFT_ROOT/lib/cmake/KF6CoreAddons" && -d "$CRAFT_ROOT/lib/cmake/KF6I18n" && -d "$CRAFT_ROOT/lib/cmake/KF6XmlGui" ]]; then
+    echo "Container already ships KF6/Qt6 prefix for $ANDROID_ABI at $CRAFT_ROOT; caching into $DEPS_PREFIX..."
+    rm -rf "$DEPS_PREFIX/prefix" && mkdir -p "$DEPS_PREFIX/prefix"
+    cp -a "$CRAFT_ROOT/lib" "$CRAFT_ROOT/include" "$CRAFT_ROOT/share" "$CRAFT_ROOT/bin" \
+          "$CRAFT_ROOT/plugins" "$CRAFT_ROOT/qml" "$CRAFT_ROOT/mkspecs" "$CRAFT_ROOT/libexec" \
+          "$CRAFT_ROOT/jar" "$CRAFT_ROOT/metatypes" "$CRAFT_ROOT/modules" "$DEPS_PREFIX/prefix/" 2>/dev/null || true
+    touch "$DEPS_PREFIX/.kdenlive-deps-ok"
 else
+    echo "Bootstrapping Qt6/KF6 target $CRAFT_TARGET ($ANDROID_ABI) via Craft binary cache..."
     CRAFT_WORK="$WORK_DIR/craft-stage"
     mkdir -p "$CRAFT_WORK" "$WORK_DIR/craft-downloads" /mnt/craft-android
     (
@@ -96,48 +114,86 @@ else
         [[ -d craft-ci ]] || git clone --depth=1 https://invent.kde.org/sysadmin/craft-ci.git
 
         CRAFT_INI="$CRAFT_WORK/local-craft.ini"
-        cat "$COMMON/craft.ini" > "$CRAFT_INI"
-        cat >> "$CRAFT_INI" <<EOF
+        python3 - "$COMMON/craft.ini" "$ADAPTER/craft.ini" "$CRAFT_INI" "$WORK_DIR/craft-downloads" <<'PY'
+import configparser
+import sys
+from pathlib import Path
 
-[Variables]
-Root = /home/user
-
-[Paths]
-DownloadDir = $WORK_DIR/craft-downloads
-EOF
-        if [[ -f "$ADAPTER/craft.ini" ]]; then
-            echo "" >> "$CRAFT_INI"
-            grep -vE '^\[(GeneralSettings|Variables|Paths)\]' "$ADAPTER/craft.ini" >> "$CRAFT_INI" || true
-        fi
+common_ini, adapter_ini, out_ini, dl_dir = sys.argv[1:5]
+cp = configparser.ConfigParser(interpolation=None, allow_no_value=True, strict=False)
+cp.optionxform = str
+cp.read(common_ini, encoding="utf-8")
+if Path(adapter_ini).is_file():
+    cp.read(adapter_ini, encoding="utf-8")
+if not cp.has_section("Variables"):
+    cp.add_section("Variables")
+cp.set("Variables", "Root", "/home/user")
+if not cp.has_section("Paths"):
+    cp.add_section("Paths")
+cp.set("Paths", "DownloadDir", dl_dir)
+with open(out_ini, "w", encoding="utf-8") as f:
+    cp.write(f)
+PY
 
         python3 craftmaster/CraftMaster.py \
             --config craft-ci/qt6/CraftConfig.ini \
             --config-override "$CRAFT_INI" \
-            --target android-arm64-clang \
+            --target "$CRAFT_TARGET" \
             -c -i craft || true
 
+        # Base Qt6 runtime modules required by KDE Qt/KF6 apps (prebuilt in files.kde.org cache)
+        QT_COMMON_CRAFT_PKGS=(
+            libs/qt6/qtbase
+            libs/qt6/qtdeclarative
+            libs/qt6/qt5compat
+            libs/qt6/qtimageformats
+            libs/qt6/qtmultimedia
+            libs/qt6/qtnetworkauth
+            libs/qt6/qtshadertools
+            libs/qt6/qtspeech
+            libs/qt6/qtsvg
+            libs/qt6/qttranslations
+            libs/shared-mime-info
+            libs/libxml2
+        )
+        INSTALL_PKGS=("${QT_COMMON_CRAFT_PKGS[@]}")
+        for p in "${CRAFT_PKGS[@]:-}"; do
+            [[ -z "$p" ]] && continue
+            case "$p" in
+                kde/frameworks/tier1/breeze-icons|kde/frameworks/tier2/kfilemetadata|kde/frameworks/tier3/knewstuff|kde/frameworks/tier3/knotifyconfig|kde/frameworks/tier3/purpose)
+                    continue
+                    ;;
+            esac
+            INSTALL_PKGS+=("$p")
+        done
+
         python3 craftmaster/CraftMaster.py \
             --config craft-ci/qt6/CraftConfig.ini \
             --config-override "$CRAFT_INI" \
-            --target android-arm64-clang \
-            -c -i "${CRAFT_PKGS[@]}" || {
+            --target "$CRAFT_TARGET" \
+            -c -i "${INSTALL_PKGS[@]}" || {
                 FAILED_PKGS=()
-                for pkg in "${CRAFT_PKGS[@]}"; do
+                for pkg in "${INSTALL_PKGS[@]}"; do
                     if ! python3 craftmaster/CraftMaster.py \
                         --config craft-ci/qt6/CraftConfig.ini \
                         --config-override "$CRAFT_INI" \
-                        --target android-arm64-clang \
+                        --target "$CRAFT_TARGET" \
                         -c -i "$pkg"; then
                         FAILED_PKGS+=("$pkg")
                     fi
                 done
                 if [[ "${#FAILED_PKGS[@]}" -gt 0 ]]; then
-                    echo "FAILED_PKGS: ${FAILED_PKGS[*]}" >&2
+                    echo "ERROR: Craft failed to install packages for $CRAFT_TARGET: ${FAILED_PKGS[*]}" >&2
                     exit 1
                 fi
             }
     )
-    CRAFT_ROOT="/home/user/android-arm64-clang"
+    CRAFT_ROOT="/home/user/${CRAFT_ROOT_NAME}"
+    if [[ ! -d "$CRAFT_ROOT/lib/cmake/Qt6" || ! -d "$CRAFT_ROOT/lib/cmake/KF6CoreAddons" ]]; then
+        echo "ERROR: Craft bootstrap for $CRAFT_TARGET ($ANDROID_ABI) did not produce required Qt6/KF6 prefix at $CRAFT_ROOT" >&2
+        ls -la /home/user >&2 || true
+        exit 1
+    fi
     rm -rf "$DEPS_PREFIX/prefix" && mkdir -p "$DEPS_PREFIX/prefix"
     cp -a "$CRAFT_ROOT/lib" "$CRAFT_ROOT/include" "$CRAFT_ROOT/share" "$CRAFT_ROOT/bin" \
           "$CRAFT_ROOT/plugins" "$CRAFT_ROOT/qml" "$CRAFT_ROOT/mkspecs" "$CRAFT_ROOT/libexec" \
@@ -165,15 +221,15 @@ ECM_ARGS=(-D"ECM_DIR=$ECM_DIR")
 # ------------------------------------------------------------------
 # Stage 2: Shared qt-common Libraries & Plugins
 # ------------------------------------------------------------------
-KDDW_PREFIX="$CACHE_DIR/kddw-arm64"
-KF6_EXTRA_PREFIX="$CACHE_DIR/kf6-extra-arm64"
-BREEZE_PREFIX="$CACHE_DIR/breeze-icons"
-BREEZE_STYLE_PREFIX="$CACHE_DIR/breeze-style-arm64"
-SDL2_PREFIX="$CACHE_DIR/sdl2-arm64"
-EXTRA_MEDIA_PREFIX="$CACHE_DIR/extra-media-arm64"
-FREI0R_PREFIX="$CACHE_DIR/frei0r-arm64"
-FFMPEG_PREFIX="$CACHE_DIR/ffmpeg-mediacodec-arm64"
-MLT_PREFIX="$CACHE_DIR/mlt-arm64"
+KDDW_PREFIX="${KDDW_PREFIX:-$CACHE_DIR/kddw-${ABI_SLUG}}"
+KF6_EXTRA_PREFIX="${KF6_EXTRA_PREFIX:-$CACHE_DIR/kf6-extra-${ABI_SLUG}}"
+BREEZE_PREFIX="${BREEZE_PREFIX:-$CACHE_DIR/breeze-icons}"
+BREEZE_STYLE_PREFIX="${BREEZE_STYLE_PREFIX:-$CACHE_DIR/breeze-style-${ABI_SLUG}}"
+SDL2_PREFIX="${SDL2_PREFIX:-$CACHE_DIR/sdl2-${ABI_SLUG}}"
+EXTRA_MEDIA_PREFIX="${EXTRA_MEDIA_PREFIX:-$CACHE_DIR/extra-media-${ABI_SLUG}}"
+FREI0R_PREFIX="${FREI0R_PREFIX:-$CACHE_DIR/frei0r-${ABI_SLUG}}"
+FFMPEG_PREFIX="${FFMPEG_PREFIX:-$CACHE_DIR/ffmpeg-mediacodec-${ABI_SLUG}}"
+MLT_PREFIX="${MLT_PREFIX:-$CACHE_DIR/mlt-${ABI_SLUG}}"
 
 if has_feature kddw; then
     echo "=== Stage 2a: KDDockWidgets 2.4.1 ==="
@@ -278,12 +334,17 @@ else
 fi
 keytool -list -keystore "$KEYSTORE" -storepass "$KEY_PASS" -alias "$KEY_ALIAS" | grep -E "SHA-256|SHA256|Certificate fingerprint|Valid from" || true
 
-# Export paths expected by adapters/<app>/android/build.gradle
+# Export paths expected by adapters/<app>/android/build.gradle (kdenlive-compatible + generic)
 export KDENLIVE_KEYSTORE="$KEYSTORE"
 export KDENLIVE_KEYSTORE_PASSWORD="$KEY_PASS"
 export KDENLIVE_KEY_ALIAS="$KEY_ALIAS"
 export KDENLIVE_KEY_PASSWORD="$KEY_ENTRY_PASS"
 export KDENLIVE_INSTALL_PREFIX="$APP_INSTALL"
+export "${KEYSTORE_ENV_PREFIX}_KEYSTORE=$KEYSTORE"
+export "${KEYSTORE_ENV_PREFIX}_KEYSTORE_PASSWORD=$KEY_PASS"
+export "${KEYSTORE_ENV_PREFIX}_KEY_ALIAS=$KEY_ALIAS"
+export "${KEYSTORE_ENV_PREFIX}_KEY_PASSWORD=$KEY_ENTRY_PASS"
+export "${KEYSTORE_ENV_PREFIX}_INSTALL_PREFIX=$APP_INSTALL"
 export MLT_INSTALL_PREFIX="$MLT_PREFIX"
 export FFMPEG_INSTALL_PREFIX="$FFMPEG_PREFIX"
 export KDDW_INSTALL_PREFIX="$KDDW_PREFIX"
@@ -463,8 +524,12 @@ if [[ -f "$BREEZE_SO" ]]; then
 fi
 
 # NDK OpenMP runtime
-LIBOMP_SO="$(find "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64" -path '*/aarch64/libomp.so' | head -n 1 || true)"
-[[ -n "$LIBOMP_SO" ]] && cp -f "$LIBOMP_SO" "$LIBS_DIR/libomp.so"
+LIBOMP_SO="$(find "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64" -path "*/${NDK_ARCH}/libomp.so" | head -n 1 || true)"
+if [[ -n "$LIBOMP_SO" ]]; then
+    cp -f "$LIBOMP_SO" "$LIBS_DIR/libomp.so"
+else
+    echo "WARNING: libomp.so for ${NDK_ARCH} not found in NDK" >&2
+fi
 
 # Standalone SDLAudioManager.java
 if [[ -f "$SDL2_PREFIX/java/org/libsdl/app/SDLAudioManager.java" ]]; then
@@ -584,7 +649,7 @@ if [[ ! -f "$APP_BUILD/src/android-build/libs/$ANDROID_ABI/lib${MAIN_TARGET}_${A
     fi
 fi
 strip_so_dir "$APP_BUILD/src/android-build/libs/$ANDROID_ABI"
-for extra_lib in libKF6ConfigQml_arm64-v8a.so libKF6I18nLocaleData_arm64-v8a.so; do
+for extra_lib in "libKF6ConfigQml_${ANDROID_ABI}.so" "libKF6I18nLocaleData_${ANDROID_ABI}.so"; do
     if [[ ! -f "$APP_BUILD/src/android-build/libs/$ANDROID_ABI/$extra_lib" && -f "$CRAFT_ROOT/lib/$extra_lib" ]]; then
         cp -f "$CRAFT_ROOT/lib/$extra_lib" "$APP_BUILD/src/android-build/libs/$ANDROID_ABI/$extra_lib"
         [[ -n "$LLVM_STRIP" && -x "$LLVM_STRIP" ]] && { chmod u+w "$APP_BUILD/src/android-build/libs/$ANDROID_ABI/$extra_lib" 2>/dev/null || true; "$LLVM_STRIP" --strip-debug "$APP_BUILD/src/android-build/libs/$ANDROID_ABI/$extra_lib" || true; }
@@ -659,6 +724,13 @@ APK_FOUND="$(find "$APP_BUILD" -name '*-release-unsigned.apk' -o -name "${MAIN_T
 [[ -n "$APK_FOUND" && -f "$APK_FOUND" ]] || { echo "ERROR: No APK produced" >&2; exit 1; }
 
 BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+if [[ ! -x "$BUILD_TOOLS/zipalign" ]]; then
+    BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name zipalign 2>/dev/null | sort -V | tail -n 1 | xargs -r dirname || true)"
+fi
+[[ -x "$BUILD_TOOLS/zipalign" && -x "$BUILD_TOOLS/apksigner" ]] || {
+    echo "ERROR: Android build-tools zipalign/apksigner not found under $ANDROID_HOME" >&2
+    exit 1
+}
 ALIGNED="$WORK_DIR/${APP_NAME}-aligned.apk"
 SIGNED="$OUT_DIR/$APK_FILENAME"
 "$BUILD_TOOLS/zipalign" -f -p 4 "$APK_FOUND" "$ALIGNED"
@@ -667,11 +739,41 @@ SIGNED="$OUT_DIR/$APK_FILENAME"
     --ks-pass "pass:$KEY_PASS" --key-pass "pass:$KEY_ENTRY_PASS" \
     --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
     --out "$SIGNED" "$ALIGNED"
-"$BUILD_TOOLS/apksigner" verify --verbose --print-certs --min-sdk-version 28 "$SIGNED"
+"$BUILD_TOOLS/apksigner" verify --verbose --print-certs --min-sdk-version 21 "$SIGNED" | tee "$WORK_DIR/apksigner-verify.txt"
+grep -Eq "Verified using v1 scheme \(JAR signing\): true" "$WORK_DIR/apksigner-verify.txt" || { echo "ERROR: APK missing v1 signature" >&2; exit 1; }
+grep -Eq "Verified using v2 scheme \(APK Signature Scheme v2\): true" "$WORK_DIR/apksigner-verify.txt" || { echo "ERROR: APK missing v2 signature" >&2; exit 1; }
+grep -Eq "Verified using v3 scheme \(APK Signature Scheme v3\): true" "$WORK_DIR/apksigner-verify.txt" || { echo "ERROR: APK missing v3 signature" >&2; exit 1; }
 
-echo "=== APK verification ==="
-echo "Frei0r plugin count in APK: $(unzip -l "$SIGNED" | grep -c 'lib_frei0r_.*\.so' || true)"
-echo "Breeze6 style plugin in APK: $(unzip -l "$SIGNED" | grep -c 'breeze6' || true)"
+CERT_HEX="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$WORK_DIR/apksigner-verify.txt" | head -n 1 | tr -d '[:space:]')"
+CERT_COLON="$(printf '%s' "$CERT_HEX" | tr '[:lower:]' '[:upper:]' | sed 's/../&:/g;s/:$//')"
+[[ -n "$CERT_HEX" ]] || { echo "ERROR: Could not read APK signer certificate SHA-256 digest" >&2; exit 1; }
+echo "APK Signer #1 SHA-256 fingerprint: $CERT_COLON"
+if [[ -n "${EXPECTED_CERT_SHA256:-}" ]]; then
+    WANT_NORM="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr -d ':[:space:]' | tr '[:lower:]' '[:upper:]')"
+    GOT_NORM="$(printf '%s' "$CERT_HEX" | tr -d ':[:space:]' | tr '[:lower:]' '[:upper:]')"
+    if [[ "$GOT_NORM" != "$WANT_NORM" ]]; then
+        echo "ERROR: APK signer cert mismatch! Expected $EXPECTED_CERT_SHA256, got $CERT_COLON" >&2
+        exit 1
+    fi
+    echo "PASS: APK signed with expected persistent certificate ($CERT_COLON)"
+fi
+
+echo "=== APK verification ($ANDROID_ABI) ==="
+APK_ENTRIES="$(unzip -Z1 "$SIGNED")"
+FREI0R_COUNT="$(printf '%s\n' "$APK_ENTRIES" | grep -c 'lib_frei0r_.*\.so' || true)"
+BREEZE_COUNT="$(printf '%s\n' "$APK_ENTRIES" | grep -c 'breeze6' || true)"
+echo "Frei0r plugin count in APK: $FREI0R_COUNT"
+echo "Breeze6 style plugin in APK: $BREEZE_COUNT"
+[[ "$FREI0R_COUNT" -gt 20 ]] || { echo "ERROR: Unexpectedly few Frei0r plugins in APK ($FREI0R_COUNT)" >&2; exit 1; }
+[[ "$BREEZE_COUNT" -ge 1 ]] || { echo "ERROR: Breeze6 QStyle plugin missing from APK" >&2; exit 1; }
+FOREIGN_ABIS="$(printf '%s\n' "$APK_ENTRIES" | grep -E '^lib/(arm64-v8a|x86_64|armeabi-v7a|x86|mips64|mips)/' | cut -d/ -f2 | sort -u | grep -vx "$ANDROID_ABI" || true)"
+[[ -z "$FOREIGN_ABIS" ]] || { echo "ERROR: APK contains foreign ABI libs: $FOREIGN_ABIS" >&2; exit 1; }
+printf '%s\n' "$APK_ENTRIES" | grep -qx "lib/${ANDROID_ABI}/lib${MAIN_TARGET}_${ANDROID_ABI}.so" || {
+    echo "ERROR: Main native library lib/${ANDROID_ABI}/lib${MAIN_TARGET}_${ANDROID_ABI}.so missing from APK" >&2
+    exit 1
+}
+echo "PASS: APK is strictly single-ABI ($ANDROID_ABI, never universal)"
+
 VERIFY_DIR="$WORK_DIR/apk-verify"
 rm -rf "$VERIFY_DIR" && mkdir -p "$VERIFY_DIR"
 unzip -q -o "$SIGNED" "lib/$ANDROID_ABI/*.so" -d "$VERIFY_DIR"
@@ -681,12 +783,21 @@ import re, subprocess, sys
 
 readelf, libdir = sys.argv[1], Path(sys.argv[2])
 avcodec = libdir / "libavcodec.so"
-if avcodec.is_file():
-    data = avcodec.read_bytes()
-    hw = sorted(set(m.decode() for m in re.findall(rb"(?:h264|hevc|vp8|vp9|av1)_mediacodec", data)))
-    sw = sorted(set(m.decode() for m in re.findall(rb"\b(?:libx264|libx265|libvpx|libvpx-vp9|libmp3lame|libvorbis|libopus|libtheora|libsvtav1)\b", data)))
-    print("PASS: MediaCodec HW codecs:", ", ".join(hw))
-    print("PASS: Bundled software codecs:", ", ".join(sw))
+if not avcodec.is_file():
+    raise SystemExit(f"ERROR: libavcodec.so missing from APK lib/{libdir.name}")
+data = avcodec.read_bytes()
+hw = sorted(set(m.decode() for m in re.findall(rb"(?:h264|hevc|vp8|vp9|av1)_mediacodec", data)))
+sw = sorted(set(m.decode() for m in re.findall(rb"\b(?:libx264|libx265|libvpx|libvpx-vp9|libmp3lame|libvorbis|libopus|libtheora|libsvtav1)\b", data)))
+expected_hw = ["av1_mediacodec", "h264_mediacodec", "hevc_mediacodec", "vp8_mediacodec", "vp9_mediacodec"]
+missing_hw = [c for c in expected_hw if c not in hw]
+if missing_hw:
+    raise SystemExit(f"ERROR: Missing MediaCodec HW codecs: {', '.join(missing_hw)}")
+print(f"PASS: MediaCodec HW codecs ({len(hw)}):", ", ".join(hw))
+expected_sw = ["libmp3lame", "libopus", "libsvtav1", "libtheora", "libvorbis", "libvpx", "libx264", "libx265"]
+missing_sw = [c for c in expected_sw if not any(c in s for s in sw)]
+if missing_sw:
+    raise SystemExit(f"ERROR: Missing bundled software codecs: {', '.join(missing_sw)}")
+print(f"PASS: Bundled software codecs ({len(sw)}):", ", ".join(sw))
 
 SYS = {
     "libc.so", "libm.so", "libdl.so", "liblog.so", "libandroid.so",
@@ -706,13 +817,11 @@ for so in sorted(libdir.glob("*.so")):
         if dep not in SYS and dep not in present:
             missing.setdefault(dep, []).append(so.name)
 if missing:
-    print("WARNING: unresolved DT_NEEDED inside APK:")
+    print("ERROR: unresolved DT_NEEDED inside APK:", file=sys.stderr)
     for dep, refs in sorted(missing.items()):
-        print(f"  {dep} <- {', '.join(refs[:5])}")
-    for critical in ("libavdevice.so", "libpostproc.so", "libxml2_arm64-v8a.so", "libomp.so"):
-        if critical in missing:
-            raise SystemExit(f"ERROR: critical missing DT_NEEDED in APK: {critical}")
-else:
-    print(f"PASS: 100% DT_NEEDED closure verified across {len(present)} bundled {libdir.name} .so files!")
+        print(f"  {dep} <- {', '.join(refs[:5])}", file=sys.stderr)
+    raise SystemExit(1)
+print(f"PASS: 100% DT_NEEDED closure verified across {len(present)} bundled {libdir.name} .so files!")
 PY
-echo "SUCCESS: $SIGNED ($(du -h "$SIGNED" | cut -f1))"
+APK_BYTES="$(stat -c%s "$SIGNED")"
+echo "SUCCESS: $SIGNED ($(du -h "$SIGNED" | cut -f1), ${APK_BYTES} bytes, sha256=$(sha256sum "$SIGNED" | awk '{print $1}'))"

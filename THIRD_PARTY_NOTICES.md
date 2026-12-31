@@ -6,7 +6,7 @@ The build scripts and adapter code in this repository are licensed under the MIT
 
 ## Corresponding Source
 
-All build scripts, patches, and exact dependency versions used to produce the APK are published in this repository:
+All build scripts, patches, and exact dependency versions used to produce the APKs (`arm64-v8a` and `x86_64`) are published in this repository:
 - Repository: https://github.com/MostafaXS1/kdenlive-android
 - Build driver: `qt-common/build-qt-app.sh` and `qt-common/build_*.sh`
 - Kdenlive patches: `adapters/kdenlive/patch_kdenlive.py`, `adapters/kdenlive/android_render.h`, `qt-common/plasma_android.h`
