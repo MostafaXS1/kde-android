@@ -55,7 +55,11 @@ public class KdenliveActivity extends QtActivity {
     private static volatile KdenliveActivity sInstance;
     private static volatile boolean sImmersiveMode = true;
     private static volatile int sLongPressMs = DEFAULT_LONG_PRESS_MS;
-    private long mLastImmersiveReapplyMs = 0L;
+    private final Runnable mImmersiveReapplyTask = () -> {
+        if (sImmersiveMode) {
+            applyImmersiveMode();
+        }
+    };
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -82,15 +86,10 @@ public class KdenliveActivity extends QtActivity {
                 if (sImmersiveMode
                         && (insets.isVisible(WindowInsets.Type.statusBars())
                             || insets.isVisible(WindowInsets.Type.navigationBars()))) {
-                    long now = android.os.SystemClock.uptimeMillis();
-                    if (now - mLastImmersiveReapplyMs >= 350L) {
-                        mLastImmersiveReapplyMs = now;
-                        v.post(() -> {
-                            if (sImmersiveMode) {
-                                applyImmersiveMode();
-                            }
-                        });
-                    }
+                    // Trailing-edge re-apply beats QtWindowInsetsController.showNormal() firing twice ~120ms apart
+                    // when QDialogs are created before PlasmaPopupWM reparents them.
+                    v.removeCallbacks(mImmersiveReapplyTask);
+                    v.postDelayed(mImmersiveReapplyTask, 180L);
                 }
                 return v.onApplyWindowInsets(insets);
             });

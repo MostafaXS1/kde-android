@@ -727,6 +727,156 @@ def patch_kdenlivedoc_cpp(path: Path) -> None:
     print("kdenlive src/doc/kdenlivedoc.cpp: default render/data folders redirected to /storage/emulated/0/Movies")
 
 
+def patch_v16_fixes(root: Path) -> None:
+    # 1. Initialize MainWindow::m_mousePosition (fixes garbage "137:03:55:08" timeline readout).
+    mw_h = root / "src/mainwindow.h"
+    if mw_h.is_file():
+        txt = mw_h.read_text(encoding="utf-8")
+        if "int m_mousePosition = 0;" not in txt and "    int m_mousePosition;" in txt:
+            txt = txt.replace("    int m_mousePosition;", "    int m_mousePosition = 0;", 1)
+            mw_h.write_text(txt, encoding="utf-8")
+            print("kdenlive src/mainwindow.h: initialized m_mousePosition = 0")
+
+    # 2. Default render preset -> MP4-H264/AAC (Hardware).
+    kcfg = root / "src/kdenlivesettings.kcfg"
+    if kcfg.is_file():
+        txt = kcfg.read_text(encoding="utf-8")
+        old_def = "      <default>MP4-H264/AAC</default>"
+        new_def = "      <default>MP4-H264/AAC (Hardware)</default>"
+        if old_def in txt:
+            txt = txt.replace(old_def, new_def, 1)
+            kcfg.write_text(txt, encoding="utf-8")
+            print("kdenlive src/kdenlivesettings.kcfg: default renderProfile -> MP4-H264/AAC (Hardware)")
+
+    # 3. RenderWidget: disable KLineEdit completion popup (prevents QAndroidInputContext deadlock SIGABRT)
+    #    and fall back to MP4-H264/AAC (Hardware) if saved preset is invalid/unavailable on Android.
+    rw = root / "src/dialogs/renderwidget.cpp"
+    if rw.is_file():
+        txt = rw.read_text(encoding="utf-8")
+        if "KDENLIVE_ANDROID_V16_RENDER_FIXES" not in txt:
+            if "#include <KCompletion>" not in txt and "#include <KLineEdit>" in txt:
+                txt = txt.replace("#include <KLineEdit>", "#include <KCompletion>\n#include <KLineEdit>", 1)
+            le_anchor = "    connect(m_view.out_file->lineEdit(), &KLineEdit::editingFinished, this, &RenderWidget::slotUpdateUrl);"
+            if le_anchor in txt:
+                txt = txt.replace(
+                    le_anchor,
+                    le_anchor + """
+#ifdef Q_OS_ANDROID
+    // KDENLIVE_ANDROID_V16_RENDER_FIXES: KCompletionBox top-level popup triggers eglSurface deadlock SIGABRT during IME.
+    m_view.out_file->lineEdit()->setCompletionMode(KCompletion::CompletionNone);
+#endif""",
+                    1,
+                )
+            else:
+                print("warning: renderwidget.cpp out_file KLineEdit anchor not found")
+
+            fi_anchor = """    if (!index.isValid() && RenderPresetRepository::get()->presetExists(KdenliveSettings::renderProfile())) {
+        index = m_treeModel->findPreset(KdenliveSettings::renderProfile());
+    }"""
+            if fi_anchor in txt:
+                txt = txt.replace(
+                    fi_anchor,
+                    fi_anchor + """
+#ifdef Q_OS_ANDROID
+    if (!index.isValid() || profile == QLatin1String("MP4-H264/AAC")
+        || (profile.isEmpty() && KdenliveSettings::renderProfile() == QLatin1String("MP4-H264/AAC"))) {
+        const QString hwName = QStringLiteral("MP4-H264/AAC (Hardware)");
+        const QModelIndex hwIdx = m_treeModel->findPreset(hwName);
+        if (hwIdx.isValid()) {
+            index = hwIdx;
+        }
+    }
+#endif""",
+                    1,
+                )
+            else:
+                print("warning: renderwidget.cpp focusItem anchor not found")
+            rw.write_text(txt, encoding="utf-8")
+            print("kdenlive src/dialogs/renderwidget.cpp: disabled KCompletionBox + HW preset fallback patched")
+
+    # 4. Fix QtDragManager IllegalStateException: "Drag shadow dimensions must not be negative"
+    #    by ensuring non-empty drag pixmaps and explicit non-negative drag->setHotSpot(...).
+    bin_cpp = root / "src/bin/bin.cpp"
+    if bin_cpp.is_file():
+        txt = bin_cpp.read_text(encoding="utf-8")
+        if "KDENLIVE_ANDROID_DRAG_HOTSPOT" not in txt:
+            old_b = """    QSize size = pix.size() / 2;
+    QImage image(size, QImage::Format_ARGB32_Premultiplied);"""
+            new_b = """    QSize size = pix.size() / 2;
+#ifdef Q_OS_ANDROID
+    // KDENLIVE_ANDROID_DRAG_HOTSPOT
+    size = QSize(qMax(16, size.width()), qMax(16, size.height()));
+#endif
+    QImage image(size, QImage::Format_ARGB32_Premultiplied);"""
+            if old_b in txt:
+                txt = txt.replace(old_b, new_b, 1)
+            old_p = "    drag->setPixmap(QPixmap::fromImage(image));"
+            new_p = """    drag->setPixmap(QPixmap::fromImage(image));
+#ifdef Q_OS_ANDROID
+    drag->setHotSpot(QPoint(image.width() / 2, image.height() / 2));
+#endif"""
+            if old_p in txt:
+                txt = txt.replace(old_p, new_p, 1)
+                bin_cpp.write_text(txt, encoding="utf-8")
+                print("kdenlive src/bin/bin.cpp: drag pixmap size + hotspot patched")
+            else:
+                print("warning: bin.cpp drag->setPixmap anchor not found")
+
+    mon_cpp = root / "src/monitor/monitor.cpp"
+    if mon_cpp.is_file():
+        txt = mon_cpp.read_text(encoding="utf-8")
+        if "KDENLIVE_ANDROID_MON_DRAG_HOTSPOT" not in txt:
+            old_m = "    drag->exec(Qt::CopyAction);\n    Q_EMIT pCore->processDragEnd();"
+            new_m = """#ifdef Q_OS_ANDROID
+    // KDENLIVE_ANDROID_MON_DRAG_HOTSPOT
+    if (drag->pixmap().isNull() || drag->pixmap().width() <= 0 || drag->pixmap().height() <= 0) {
+        QPixmap fallback(32, 32);
+        fallback.fill(QColor(0x3d, 0xae, 0xe9));
+        drag->setPixmap(fallback);
+    }
+    drag->setHotSpot(QPoint(qMax(0, drag->pixmap().width() / 2), qMax(0, drag->pixmap().height() / 2)));
+#endif
+    drag->exec(Qt::CopyAction);
+    Q_EMIT pCore->processDragEnd();"""
+            if old_m in txt:
+                txt = txt.replace(old_m, new_m, 1)
+                mon_cpp.write_text(txt, encoding="utf-8")
+                print("kdenlive src/monitor/monitor.cpp: drag hotspot patched")
+            else:
+                print("warning: monitor.cpp drag->exec anchor not found")
+
+    tag_cpp = root / "src/bin/tagwidget.cpp"
+    if tag_cpp.is_file():
+        txt = tag_cpp.read_text(encoding="utf-8")
+        if "KDENLIVE_ANDROID_TAG_DRAG_HOTSPOT" not in txt:
+            old_t = "    drag->setPixmap(defaultAction()->icon().pixmap(22, 22));"
+            new_t = """    drag->setPixmap(defaultAction()->icon().pixmap(22, 22));
+#ifdef Q_OS_ANDROID
+    // KDENLIVE_ANDROID_TAG_DRAG_HOTSPOT
+    drag->setHotSpot(QPoint(qMax(0, drag->pixmap().width() / 2), qMax(0, drag->pixmap().height() / 2)));
+#endif"""
+            if old_t in txt:
+                txt = txt.replace(old_t, new_t, 1)
+                tag_cpp.write_text(txt, encoding="utf-8")
+                print("kdenlive src/bin/tagwidget.cpp: drag hotspot patched")
+
+    eff_cpp = root / "src/effects/effectstack/view/effectstackview.cpp"
+    if eff_cpp.is_file():
+        txt = eff_cpp.read_text(encoding="utf-8")
+        if "KDENLIVE_ANDROID_EFF_DRAG_HOTSPOT" not in txt:
+            old_e = "    auto *drag = new QDrag(this);\n    drag->setPixmap(pix);"
+            new_e = """    auto *drag = new QDrag(this);
+    drag->setPixmap(pix);
+#ifdef Q_OS_ANDROID
+    // KDENLIVE_ANDROID_EFF_DRAG_HOTSPOT
+    drag->setHotSpot(QPoint(qMax(0, pix.width() / 2), qMax(0, pix.height() / 2)));
+#endif"""
+            if old_e in txt:
+                txt = txt.replace(old_e, new_e, 1)
+                eff_cpp.write_text(txt, encoding="utf-8")
+                print("kdenlive src/effects/effectstack/view/effectstackview.cpp: drag hotspot patched")
+
+
 def patch_renderserver_cpp(path: Path) -> None:
     text = path.read_text(encoding="utf-8")
     if "KDENLIVE_ANDROID_INPROC_ABORT" in text:
@@ -889,6 +1039,7 @@ def main() -> int:
     patch_renderwidget_cpp(root / "src/dialogs/renderwidget.cpp")
     patch_renderserver_cpp(root / "src/render/renderserver.cpp")
     patch_kdenlivedoc_cpp(root / "src/doc/kdenlivedoc.cpp")
+    patch_v16_fixes(root)
     return 0
 
 

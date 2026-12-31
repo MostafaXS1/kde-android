@@ -15,6 +15,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QColor>
+#include <QComboBox>
 #include <QContextMenuEvent>
 #include <QDebug>
 #include <QDialog>
@@ -26,6 +27,7 @@
 #include <QFont>
 #include <QHash>
 #include <QHBoxLayout>
+#include <QHeaderView>
 #include <QIcon>
 #include <QIntValidator>
 #include <QKeyEvent>
@@ -42,21 +44,29 @@
 #include <QScreen>
 #include <QSizeGrip>
 #include <QSplashScreen>
+#include <QSplitter>
 #include <QStandardPaths>
 #include <QStyleFactory>
 #include <QTimer>
 #include <QToolBar>
 #include <QToolButton>
 #include <QTouchEvent>
+#include <QTreeView>
 #include <QUrl>
 #include <QVBoxLayout>
 #include <QWheelEvent>
 #include <QWidget>
 #include <atomic>
+#include <chrono>
 #include <climits>
 #ifdef Q_OS_ANDROID
 #include <QJniObject>
 #include <jni.h>
+#if __has_include(<KCompletion>) && __has_include(<KLineEdit>)
+#include <KCompletion>
+#include <KLineEdit>
+#define KDENLIVE_ANDROID_HAS_KLINEEDIT 1
+#endif
 #endif
 
 namespace kdenlive_android {
@@ -220,6 +230,43 @@ inline void reapplyImmersiveModeDelayed()
 #endif
 }
 
+// Disable floating KCompletionBox / QCompleter popups on Android: spawning a top-level QWindow
+// during QAndroidInputContext::runOnQtThread() hits Qt6's eglSurface() deadlock protector -> SIGABRT.
+inline void disableCompletionPopups(QWidget *root)
+{
+    if (!root) {
+        return;
+    }
+    auto disableOne = [](QWidget *w) {
+        if (!w) {
+            return;
+        }
+#ifdef KDENLIVE_ANDROID_HAS_KLINEEDIT
+        if (auto *kle = qobject_cast<KLineEdit *>(w)) {
+            if (kle->completionMode() != KCompletion::CompletionNone) {
+                kle->setCompletionMode(KCompletion::CompletionNone);
+            }
+        }
+#endif
+        if (auto *le = qobject_cast<QLineEdit *>(w)) {
+            if (le->completer()) {
+                le->setCompleter(nullptr);
+            }
+        } else if (auto *cb = qobject_cast<QComboBox *>(w)) {
+            if (cb->completer()) {
+                cb->setCompleter(nullptr);
+            }
+        }
+    };
+    disableOne(root);
+    for (QLineEdit *le : root->findChildren<QLineEdit *>()) {
+        disableOne(le);
+    }
+    for (QComboBox *cb : root->findChildren<QComboBox *>()) {
+        disableOne(cb);
+    }
+}
+
 inline void attachAndroidToolbarButton(QMainWindow *mw, int attempt = 0)
 {
     if (!mw || mw->property("_plasma_android_btn_added").toBool()) {
@@ -330,8 +377,8 @@ inline void applyPlasmaBreezeDark(QApplication &app)
     const QColor placeholderFg(0x7f, 0x8c, 0x8d);
     const QColor accent(0x3d, 0xae, 0xe9);
     const QColor highlight(0x1d, 0x99, 0xf3);
-    const QColor mid(0x5a, 0x62, 0x6b);
-    const QColor light(0x6e, 0x76, 0x80);
+    const QColor mid(0x6b, 0x74, 0x7e);
+    const QColor light(0x83, 0x8d, 0x98);
     const QColor dark(0x11, 0x13, 0x15);
 
     pal.setColor(QPalette::Window, windowBg);
@@ -350,7 +397,7 @@ inline void applyPlasmaBreezeDark(QApplication &app)
     pal.setColor(QPalette::Highlight, highlight);
     pal.setColor(QPalette::HighlightedText, Qt::white);
     pal.setColor(QPalette::Light, light);
-    pal.setColor(QPalette::Midlight, QColor(0x36, 0x3a, 0x3e));
+    pal.setColor(QPalette::Midlight, QColor(0x44, 0x4a, 0x52));
     pal.setColor(QPalette::Mid, mid);
     pal.setColor(QPalette::Dark, dark);
     pal.setColor(QPalette::Shadow, QColor(0x0c, 0x0e, 0x10));
@@ -923,6 +970,28 @@ public:
                 const int h = qBound(qMin(240, b.height()), int(b.height() * 0.86), qMax(240, int(b.height() * 0.90)));
                 setGeometry(b.left() + (b.width() - w) / 2, b.top() + (b.height() - h) / 2, w, h);
             }
+            if (m_isFileDialog && m_content) {
+                for (QSplitter *sp : m_content->findChildren<QSplitter *>()) {
+                    if (sp->orientation() == Qt::Horizontal && sp->count() >= 2) {
+                        const QList<int> cur = sp->sizes();
+                        const int total = cur.value(0) + cur.value(1);
+                        if (total > 320 && cur.value(0) < 160) {
+                            sp->setSizes({175, total - 175});
+                        }
+                    }
+                }
+                for (QTreeView *tv : m_content->findChildren<QTreeView *>()) {
+                    if (tv->header() && tv->header()->count() >= 3) {
+                        if (tv->columnWidth(1) < 96) {
+                            tv->setColumnWidth(1, 96);
+                        }
+                        if (tv->columnWidth(2) < 120) {
+                            tv->setColumnWidth(2, 120);
+                        }
+                    }
+                }
+            }
+            disableCompletionPopups(m_content.data());
             if (m_body && m_body->layout()) {
                 m_body->layout()->activate();
             }
@@ -1264,6 +1333,24 @@ inline std::atomic<bool> &g_hasModalOrPopup()
     return flag;
 }
 
+inline std::atomic<qint64> &g_lastModalCloseMs()
+{
+    static std::atomic<qint64> ms{0};
+    return ms;
+}
+
+inline qint64 monotonicNowMs()
+{
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
+
+inline void markModalClosed()
+{
+    g_lastModalCloseMs().store(monotonicNowMs());
+}
+
 class PlasmaPopupWM : public QObject
 {
 public:
@@ -1286,11 +1373,13 @@ public:
     void handleAndroidBack()
     {
         if (QWidget *pop = QApplication::activePopupWidget()) {
+            markModalClosed();
             pop->close();
             syncModalFlag();
             return;
         }
         if (PlasmaWindowFrame *top = activeTopFrame()) {
+            markModalClosed();
             top->closePopup();
             syncModalFlag();
         }
@@ -1411,6 +1500,7 @@ protected:
             if ((ke->key() == Qt::Key_Escape || ke->key() == Qt::Key_Back) && !QApplication::activePopupWidget() && top) {
                 if (ke->key() == Qt::Key_Back) {
                     m_swallowNextBackRelease = true;
+                    markModalClosed();
                 }
                 top->closePopup();
                 return true;
@@ -1419,6 +1509,8 @@ protected:
             if (top && !QApplication::activePopupWidget() && w != top && !top->isAncestorOf(w)) {
                 return true;
             }
+        } else if (event->type() == QEvent::FocusIn) {
+            disableCompletionPopups(w);
         } else if (event->type() == QEvent::KeyRelease) {
             auto *ke = static_cast<QKeyEvent *>(event);
             if (ke->key() == Qt::Key_Back && m_swallowNextBackRelease) {
@@ -1432,11 +1524,16 @@ protected:
         } else if (event->type() == QEvent::Hide || event->type() == QEvent::Close) {
             if (!w->property("_plasma_wm_wrapping").toBool()) {
                 if (PlasmaWindowFrame *frame = m_frames.take(w).data()) {
+                    markModalClosed();
                     frame->dismissFrame();
+                    if (getImmersiveEnabled()) {
+                        reapplyImmersiveModeDelayed();
+                    }
                 }
             }
             syncModalFlag();
         } else if (event->type() == QEvent::Show) {
+            disableCompletionPopups(w);
             if (auto *mw = qobject_cast<QMainWindow *>(w)) {
                 if (mw->isWindow()) {
                     const bool wantFs = getImmersiveEnabled();
@@ -1594,6 +1691,9 @@ private:
             auto *frame = new PlasmaWindowFrame(overlay, w);
             m_frames.insert(w, frame);
             connect(w, &QObject::destroyed, this, [this, w]() { m_frames.remove(w); });
+            if (getImmersiveEnabled()) {
+                reapplyImmersiveModeDelayed();
+            }
             qInfo() << "PlasmaPopupWM managed:"
                     << "class=" << w->metaObject()->className()
                     << "title=" << w->windowTitle()
@@ -1715,12 +1815,19 @@ extern "C" JNIEXPORT jboolean JNICALL
 Java_com_anything_kdenlive_KdenliveActivity_nativeHandleBack(JNIEnv *, jclass)
 {
     if (!kdenlive_android::g_hasModalOrPopup().load()) {
+        // Android 16 may deliver OnBackInvokedCallback right after Qt's Key_Back closed a dialog.
+        const qint64 lastClose = kdenlive_android::g_lastModalCloseMs().load();
+        const qint64 now = kdenlive_android::monotonicNowMs();
+        if (lastClose > 0 && (now - lastClose) >= 0 && (now - lastClose) < 600) {
+            return JNI_TRUE;
+        }
         return JNI_FALSE;
     }
     auto *wm = kdenlive_android::g_popupWm().load();
     if (!wm) {
         return JNI_FALSE;
     }
+    kdenlive_android::markModalClosed();
     QMetaObject::invokeMethod(wm, [wm]() { wm->handleAndroidBack(); }, Qt::QueuedConnection);
     return JNI_TRUE;
 }
