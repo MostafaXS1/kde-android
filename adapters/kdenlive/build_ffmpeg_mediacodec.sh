@@ -103,10 +103,24 @@ if pkg-config --exists freetype2 && pkg-config --exists fribidi; then
             --disable-asm \
             --disable-require-system-font-provider \
             "$ASS_FC"
-        sed -i 's|-version-info [^ ]*|-avoid-version|g' Makefile
+        python3 - Makefile <<'PY'
+from pathlib import Path
+import re, sys
+p = Path(sys.argv[1])
+t = p.read_text(encoding="utf-8")
+t2, n = re.subn(
+    r'^(libass_libass_la_LDFLAGS\s*=\s*)-no-undefined\s+-version-info\s+\S+',
+    r'\1-no-undefined -avoid-version',
+    t,
+    flags=re.M,
+)
+assert n >= 1, "libass_libass_la_LDFLAGS -version-info line not found"
+p.write_text(t2, encoding="utf-8")
+PY
         make -j"$JOBS"
         make install
-        ls -la "$PREFIX/lib"/libass*
+        ls -la "$PREFIX/lib"/libass* "$PREFIX/lib"/libfribidi*
+        "$TOOLCHAIN/bin/llvm-readelf" -d "$PREFIX/lib/libass.so" "$PREFIX/lib/libfribidi.so" | grep -E 'File:|SONAME' || true
     fi
     EXTRA_FFMPEG_FLAGS+=(--enable-libfreetype --enable-libfribidi --enable-libass)
     if pkg-config --exists harfbuzz; then
