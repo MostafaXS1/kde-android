@@ -93,7 +93,8 @@ echo "CRAFT_ROOT=${CRAFT_ROOT} (target=${CRAFT_TARGET})"
 DEPS_PREFIX="${DEPS_PREFIX:-$CACHE_DIR/kde-deps-${ABI_SLUG}}"
 mkdir -p "$DEPS_PREFIX"
 echo "=== Stage 1: Craft KF6 & Qt6 Dependencies ($ANDROID_ABI) ==="
-if [[ -f "$DEPS_PREFIX/.kdenlive-deps-ok" && -d "$DEPS_PREFIX/prefix/lib/cmake/KF6CoreAddons" && -d "$DEPS_PREFIX/prefix/metatypes" ]]; then
+if [[ -f "$DEPS_PREFIX/.kdenlive-deps-ok" && -d "$DEPS_PREFIX/prefix/lib/cmake/KF6CoreAddons" && -d "$DEPS_PREFIX/prefix/metatypes" ]] && \
+   { [[ "$IS_ARM64" == "1" ]] || { [[ -f "$DEPS_PREFIX/.kdenlive-deps-v2-ok" && -d "$DEPS_PREFIX/prefix/lib/cmake/KF6KIO" ]]; }; }; then
     echo "Restoring cached KF6/Qt6 deps prefix ($ANDROID_ABI) into $CRAFT_ROOT..."
     mkdir -p "$CRAFT_ROOT"
     cp -a --remove-destination "$DEPS_PREFIX/prefix/." "$CRAFT_ROOT/"
@@ -103,7 +104,7 @@ elif [[ "$IS_ARM64" == "1" && -d "$CRAFT_ROOT/lib/cmake/Qt6" && -d "$CRAFT_ROOT/
     cp -a "$CRAFT_ROOT/lib" "$CRAFT_ROOT/include" "$CRAFT_ROOT/share" "$CRAFT_ROOT/bin" \
           "$CRAFT_ROOT/plugins" "$CRAFT_ROOT/qml" "$CRAFT_ROOT/mkspecs" "$CRAFT_ROOT/libexec" \
           "$CRAFT_ROOT/jar" "$CRAFT_ROOT/metatypes" "$CRAFT_ROOT/modules" "$DEPS_PREFIX/prefix/" 2>/dev/null || true
-    touch "$DEPS_PREFIX/.kdenlive-deps-ok"
+    touch "$DEPS_PREFIX/.kdenlive-deps-ok" "$DEPS_PREFIX/.kdenlive-deps-v2-ok"
 else
     echo "Bootstrapping Qt6/KF6 target $CRAFT_TARGET ($ANDROID_ABI) via Craft binary cache..."
     CRAFT_WORK="$WORK_DIR/craft-stage"
@@ -155,6 +156,9 @@ PY
             libs/qt6/qttranslations
             libs/shared-mime-info
             libs/libxml2
+            kde/frameworks/tier3/kio
+            libs/qrencode
+            libs/libdmtx
         )
         INSTALL_PKGS=("${QT_COMMON_CRAFT_PKGS[@]}")
         for p in "${CRAFT_PKGS[@]:-}"; do
@@ -198,7 +202,7 @@ PY
     cp -a "$CRAFT_ROOT/lib" "$CRAFT_ROOT/include" "$CRAFT_ROOT/share" "$CRAFT_ROOT/bin" \
           "$CRAFT_ROOT/plugins" "$CRAFT_ROOT/qml" "$CRAFT_ROOT/mkspecs" "$CRAFT_ROOT/libexec" \
           "$CRAFT_ROOT/jar" "$CRAFT_ROOT/metatypes" "$CRAFT_ROOT/modules" "$DEPS_PREFIX/prefix/" 2>/dev/null || true
-    touch "$DEPS_PREFIX/.kdenlive-deps-ok"
+    touch "$DEPS_PREFIX/.kdenlive-deps-ok" "$DEPS_PREFIX/.kdenlive-deps-v2-ok"
 fi
 
 # Resolve ECM (>= 6.21.0) once for Breeze/KF6/app builds
