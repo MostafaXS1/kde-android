@@ -98,12 +98,16 @@ if [[ -f "$DEPS_PREFIX/.kdenlive-deps-ok" && -d "$DEPS_PREFIX/prefix/lib/cmake/K
     echo "Restoring cached KF6/Qt6 deps prefix ($ANDROID_ABI) into $CRAFT_ROOT..."
     mkdir -p "$CRAFT_ROOT"
     cp -a --remove-destination "$DEPS_PREFIX/prefix/." "$CRAFT_ROOT/"
-    if [[ ! -d "$CRAFT_ROOT/src/3rdparty/gradle" ]]; then
-        for src_cand in "/home/user/android-arm64-clang/src/3rdparty/gradle" "/home/user/CraftRoot/android-arm64-clang/src/3rdparty/gradle"; do
-            if [[ -d "$src_cand" ]]; then
-                mkdir -p "$CRAFT_ROOT/src/3rdparty"
-                cp -a "$src_cand" "$CRAFT_ROOT/src/3rdparty/gradle"
-                echo "Installed Qt Android Gradle template into $CRAFT_ROOT/src/3rdparty/gradle from $src_cand"
+    if [[ ! -d "$CRAFT_ROOT/src/3rdparty/gradle" || ! -d "$CRAFT_ROOT/src/android/templates" ]]; then
+        for src_cand in "/home/user/android-arm64-clang/src" "/home/user/CraftRoot/android-arm64-clang/src"; do
+            if [[ -d "$src_cand/android/templates" && -d "$src_cand/3rdparty/gradle" ]]; then
+                mkdir -p "$CRAFT_ROOT/src"
+                cp -a "$src_cand/android" "$CRAFT_ROOT/src/" 2>/dev/null || true
+                cp -a "$src_cand/3rdparty" "$CRAFT_ROOT/src/" 2>/dev/null || true
+                mkdir -p "$DEPS_PREFIX/prefix/src"
+                cp -a "$src_cand/android" "$DEPS_PREFIX/prefix/src/" 2>/dev/null || true
+                cp -a "$src_cand/3rdparty" "$DEPS_PREFIX/prefix/src/" 2>/dev/null || true
+                echo "Installed Qt Android templates (src/android + src/3rdparty) into $CRAFT_ROOT/src from $src_cand"
                 break
             fi
         done
