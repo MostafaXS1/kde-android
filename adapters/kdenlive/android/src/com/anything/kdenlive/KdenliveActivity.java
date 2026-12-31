@@ -14,6 +14,7 @@ import android.system.Os;
 import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.HapticFeedbackConstants;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -87,7 +88,8 @@ public class KdenliveActivity extends QtActivity {
             getWindow().getDecorView().setOnApplyWindowInsetsListener((v, insets) -> {
                 if (sImmersiveMode && !mInApplyImmersive
                         && (insets.isVisible(WindowInsets.Type.statusBars())
-                            || insets.isVisible(WindowInsets.Type.navigationBars()))) {
+                            || insets.isVisible(WindowInsets.Type.navigationBars())
+                            || insets.isVisible(WindowInsets.Type.captionBar()))) {
                     // Cancel QtWindowInsetsController.showNormal() synchronously on the same frame so
                     // system bars never flash in for ~0.5s when menus, popups, or dialogs open.
                     long now = android.os.SystemClock.uptimeMillis();
@@ -166,8 +168,6 @@ public class KdenliveActivity extends QtActivity {
         try (FileOutputStream out = new FileOutputStream(lpFile)) {
             out.write(String.valueOf(ms).getBytes("UTF-8"));
         } catch (Throwable ignored) {
-        } finally {
-            mInApplyImmersive = false;
         }
     }
 
@@ -241,6 +241,37 @@ public class KdenliveActivity extends QtActivity {
     }
 
     @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event != null) {
+            int meta = event.getMetaState();
+            int norm = meta;
+            if ((meta & (KeyEvent.META_CTRL_LEFT_ON | KeyEvent.META_CTRL_RIGHT_ON)) != 0) {
+                norm |= KeyEvent.META_CTRL_ON;
+            }
+            if ((meta & (KeyEvent.META_SHIFT_LEFT_ON | KeyEvent.META_SHIFT_RIGHT_ON)) != 0) {
+                norm |= KeyEvent.META_SHIFT_ON;
+            }
+            if ((meta & (KeyEvent.META_ALT_LEFT_ON | KeyEvent.META_ALT_RIGHT_ON)) != 0) {
+                norm |= KeyEvent.META_ALT_ON;
+            }
+            if (norm != meta) {
+                event = new KeyEvent(
+                        event.getDownTime(),
+                        event.getEventTime(),
+                        event.getAction(),
+                        event.getKeyCode(),
+                        event.getRepeatCount(),
+                        norm,
+                        event.getDeviceId(),
+                        event.getScanCode(),
+                        event.getFlags(),
+                        event.getSource());
+            }
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         applyImmersiveMode();
@@ -294,7 +325,9 @@ public class KdenliveActivity extends QtActivity {
         Os.setenv("MLT_PRESETS_PATH", mltPresets.getAbsolutePath(), true);
         Os.setenv("MLT_REPOSITORY_DENY", "libmltqt", true);
         Os.setenv("FREI0R_PATH", nativeLibDir, true);
-        Os.setenv("LD_LIBRARY_PATH", nativeLibDir, true);
+        // Put /system/lib64 before nativeLibDir so /system/lib64/libsqlite.so resolves BoringSSL libcrypto.so
+        // instead of Craft's OpenSSL libcrypto.so when spawning libffmpeg.so/libffprobe.so/libffplay.so.
+        Os.setenv("LD_LIBRARY_PATH", "/system/lib64:" + nativeLibDir, true);
 
         // Enable Android hardware video decoding by default via our patched MLT avformat producer.
         Os.setenv("MLT_AVFORMAT_HWACCEL", "mediacodec", false);
@@ -468,7 +501,7 @@ public class KdenliveActivity extends QtActivity {
                     getWindow().setDecorFitsSystemWindows(false);
                     WindowInsetsController ctrl = getWindow().getInsetsController();
                     if (ctrl != null) {
-                        ctrl.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+                        ctrl.hide(WindowInsets.Type.systemBars());
                         ctrl.setSystemBarsBehavior(
                                 WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
                     }

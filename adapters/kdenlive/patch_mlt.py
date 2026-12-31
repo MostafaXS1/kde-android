@@ -138,34 +138,72 @@ def patch_frei0r_factory(path: Path) -> None:
         print("mlt frei0r/factory.c: not present, skipping")
         return
     text = path.read_text(encoding="utf-8")
-    if "lib_frei0r_" in text:
-        print("mlt frei0r/factory.c: Android lib_frei0r_ filter already patched")
+    if "KDENLIVE_ANDROID_FREI0R_V3" in text:
+        print("mlt frei0r/factory.c: Android Frei0r loader already patched")
         return
 
-    list_anchor = '        mlt_properties_dir_list(direntries, dirname, "*" LIBSUF, 1);'
-    if list_anchor not in text:
-        raise SystemExit("ERROR: MLT frei0r/factory.c dir_list anchor not found")
+    # 1. With RELOCATABLE=ON, get_frei0r_path() ignores FREI0R_PATH and looks under MLT_APPDIR;
+    #    on Android plugins live inside nativeLibraryDir pointed to by FREI0R_PATH.
+    reloc_anchor = "#if defined(_WIN32) || defined(RELOCATABLE)"
+    if reloc_anchor not in text:
+        raise SystemExit("ERROR: MLT frei0r/factory.c RELOCATABLE anchor not found")
+    text = text.replace(
+        reloc_anchor,
+        "#if !defined(__ANDROID__) && (defined(_WIN32) || defined(RELOCATABLE))",
+        1,
+    )
 
-    list_repl = """#ifdef __ANDROID__
-        // Android APK nativeLibraryDir only extracts lib*.so; frei0r plugins are named lib_frei0r_<name>.so.
-        mlt_properties_dir_list(direntries, dirname, "lib_frei0r_*" LIBSUF, 1);
+    # 2. In create_frei0r_item(), dlopen lib_frei0r_<name>.so instead of <name>.so on Android.
+    soname_anchor = """        if (strncmp(directory, "$HOME", 5))
+            snprintf(soname, PATH_MAX, "%s/%s" LIBSUF, directory, firstname);
+        else
+            snprintf(soname,
+                     PATH_MAX,
+                     "%s%s/%s" LIBSUF,
+                     getenv("HOME"),
+                     strchr(directory, '/'),
+                     firstname);"""
+    if soname_anchor not in text:
+        raise SystemExit("ERROR: MLT frei0r/factory.c create_frei0r_item soname anchor not found")
+    soname_repl = """#ifdef __ANDROID__
+        // KDENLIVE_ANDROID_FREI0R_V3: APK nativeLibraryDir only extracts lib*.so.
+        if (strncmp(directory, "$HOME", 5))
+            snprintf(soname, PATH_MAX, "%s/lib_frei0r_%s" LIBSUF, directory, firstname);
+        else
+            snprintf(soname,
+                     PATH_MAX,
+                     "%s%s/lib_frei0r_%s" LIBSUF,
+                     getenv("HOME"),
+                     strchr(directory, '/'),
+                     firstname);
 #else
-        mlt_properties_dir_list(direntries, dirname, "*" LIBSUF, 1);
+        if (strncmp(directory, "$HOME", 5))
+            snprintf(soname, PATH_MAX, "%s/%s" LIBSUF, directory, firstname);
+        else
+            snprintf(soname,
+                     PATH_MAX,
+                     "%s%s/%s" LIBSUF,
+                     getenv("HOME"),
+                     strchr(directory, '/'),
+                     firstname);
 #endif"""
-    text = text.replace(list_anchor, list_repl, 1)
+    text = text.replace(soname_anchor, soname_repl, 1)
 
+    # 3. Android APK nativeLibraryDir only extracts lib*.so; frei0r plugins are named lib_frei0r_<name>.so.
+    #    Filter by prefix directly instead of relying on mlt_fnmatch prefix rules.
     short_anchor = "            char *shortname = name + strlen(dirname) + 1;"
     if short_anchor not in text:
         raise SystemExit("ERROR: MLT frei0r/factory.c shortname anchor not found")
     short_repl = """            char *shortname = name + strlen(dirname) + 1;
 #ifdef __ANDROID__
-            if (strncmp(shortname, "lib_frei0r_", 11) == 0) {
-                shortname += 11;
+            if (strncmp(shortname, "lib_frei0r_", 11) != 0) {
+                continue;
             }
+            shortname += 11;
 #endif"""
     text = text.replace(short_anchor, short_repl, 1)
     path.write_text(text, encoding="utf-8")
-    print("mlt frei0r/factory.c: Android lib_frei0r_ prefix loader patched")
+    print("mlt frei0r/factory.c: Android FREI0R_PATH + create_frei0r_item + lib_frei0r_ prefix loader patched")
 
 
 def main() -> int:

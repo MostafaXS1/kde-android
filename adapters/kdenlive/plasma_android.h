@@ -11,6 +11,7 @@
 //      in draggable, resizable Plasma-styled window frames with titlebar, maximize/restore, close,
 //      z-order raising, modal dimming backdrop, and Escape/Back closing.
 
+#include <QAbstractSpinBox>
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
@@ -31,6 +32,7 @@
 #include <QIcon>
 #include <QIntValidator>
 #include <QKeyEvent>
+#include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
 #include <QList>
@@ -232,6 +234,31 @@ inline void reapplyImmersiveModeDelayed()
 
 // Disable floating KCompletionBox / QCompleter popups on Android: spawning a top-level QWindow
 // during QAndroidInputContext::runOnQtThread() hits Qt6's eglSurface() deadlock protector -> SIGABRT.
+// Normalize missing/awkward Android hardware & virtual keyboard events for desktop shortcuts.
+inline bool isTextInputObject(QObject *obj)
+{
+    if (!obj) {
+        return false;
+    }
+    if (qobject_cast<QLineEdit *>(obj) || qobject_cast<QAbstractSpinBox *>(obj)) {
+        return true;
+    }
+    if (auto *cb = qobject_cast<QComboBox *>(obj)) {
+        return cb->isEditable();
+    }
+    const char *cn = obj->metaObject()->className();
+    if (cn) {
+        const QByteArray name(cn);
+        if (name.contains("TextEdit") || name.contains("TextInput")
+            || name.contains("TextField") || name.contains("TextArea")
+            || name.contains("LineEdit") || name.contains("SpinBox")
+            || name.contains("KTextEdit")) {
+            return true;
+        }
+    }
+    return false;
+}
+
 inline void disableCompletionPopups(QWidget *root)
 {
     if (!root) {
@@ -1511,15 +1538,21 @@ protected:
                     }
                 }
             }
-        } else if (event->type() == QEvent::Shortcut) {
-            PlasmaWindowFrame *top = activeTopFrame();
-            if (top && !QApplication::activePopupWidget() && w != top && !top->isAncestorOf(w)) {
-                return true;
-            }
         } else if (event->type() == QEvent::ShortcutOverride) {
             auto *ke = static_cast<QKeyEvent *>(event);
             if ((ke->key() == Qt::Key_Escape || ke->key() == Qt::Key_Back) && !QApplication::activePopupWidget()) {
                 if (hasVisibleFrame()) {
+                    ke->accept();
+                    return true;
+                }
+            }
+            if (!m_remappingKey && !QApplication::activePopupWidget()
+                && !isTextInputObject(w) && !isTextInputObject(QApplication::focusObject())) {
+                if (ke->key() == Qt::Key_Equal && (ke->modifiers() & Qt::ShiftModifier)) {
+                    ke->accept();
+                    return true;
+                }
+                if (ke->key() == Qt::Key_Backspace && ke->modifiers() == Qt::NoModifier && !activeTopFrame()) {
                     ke->accept();
                     return true;
                 }
@@ -1538,6 +1571,35 @@ protected:
             // Prevent keyboard shortcuts/text from leaking into MainWindow behind a modal frame.
             if (top && !QApplication::activePopupWidget() && w != top && !top->isAncestorOf(w)) {
                 return true;
+            }
+            // Android keyboards map Shift+= to Qt::Key_Equal+Shift and often lack Forward Delete.
+            if (!m_remappingKey && !QApplication::activePopupWidget()
+                && !isTextInputObject(w) && !isTextInputObject(QApplication::focusObject())) {
+                auto triggerMappedKey = [&](int newKey, Qt::KeyboardModifiers newMods, const QString &text) {
+                    const QKeySequence seq(newMods | static_cast<Qt::Key>(newKey));
+                    if (QWidget *win = w->window()) {
+                        for (QAction *act : win->findChildren<QAction *>()) {
+                            if (!act || !act->isEnabled() || act->shortcutContext() == Qt::WidgetShortcut) {
+                                continue;
+                            }
+                            if (act->shortcuts().contains(seq)) {
+                                act->trigger();
+                                return true;
+                            }
+                        }
+                    }
+                    m_remappingKey = true;
+                    QKeyEvent mappedEv(QEvent::KeyPress, newKey, newMods, text, ke->isAutoRepeat(), ke->count());
+                    QApplication::sendEvent(w, &mappedEv);
+                    m_remappingKey = false;
+                    return true;
+                };
+                if (ke->key() == Qt::Key_Equal && (ke->modifiers() & Qt::ShiftModifier)) {
+                    return triggerMappedKey(Qt::Key_Plus, ke->modifiers() & ~Qt::ShiftModifier, QStringLiteral("+"));
+                }
+                if (ke->key() == Qt::Key_Backspace && ke->modifiers() == Qt::NoModifier && !top) {
+                    return triggerMappedKey(Qt::Key_Delete, Qt::NoModifier, QString());
+                }
             }
         } else if (event->type() == QEvent::FocusIn) {
             disableCompletionPopups(w);
@@ -1826,6 +1888,7 @@ private:
     bool m_lpActive = false;
     bool m_lpFired = false;
     bool m_inDrag = false;
+    bool m_remappingKey = false;
 };
 
 inline void setupPlasmaAndPopupWM(QApplication &app)

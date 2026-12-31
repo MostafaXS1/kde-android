@@ -199,10 +199,10 @@ echo "=== Stage 2e: SDL2 2.32.2 Android audio/video ==="
 bash "$ADAPTER/build_sdl2_audio.sh" "$SDL2_PREFIX" "$WORK_DIR/sdl2"
 
 # ------------------------------------------------------------------
-# Stage 2f: Build/reuse Frei0r v2.3.3 pure-C/C++ plugins
+# Stage 2f: Build/reuse Frei0r v3.10.0 pure-C/C++ plugins
 # ------------------------------------------------------------------
 FREI0R_PREFIX="$CACHE_DIR/frei0r-arm64"
-echo "=== Stage 2f: Frei0r v2.3.3 plugins ==="
+echo "=== Stage 2f: Frei0r v3.10.0 plugins ==="
 bash "$ADAPTER/build_frei0r.sh" "$FREI0R_PREFIX" "$WORK_DIR/frei0r"
 
 # ------------------------------------------------------------------
@@ -234,6 +234,9 @@ bash "$ADAPTER/prepare.sh" kdenlive Kdenlive "$KDENLIVE_SRC" release
 # Convert splash-background.webp -> PNG so Splash.qml never depends on runtime WebP decoding.
 if [[ -f "$KDENLIVE_SRC/data/pics/splash-background.webp" ]]; then
     SPLASH_PNG="$KDENLIVE_SRC/data/pics/splash-background.png"
+    if ! command -v dwebp >/dev/null 2>&1 && ! command -v convert >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
+        apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends webp || true
+    fi
     if command -v dwebp >/dev/null 2>&1; then
         dwebp "$KDENLIVE_SRC/data/pics/splash-background.webp" -o "$SPLASH_PNG" || true
     elif command -v convert >/dev/null 2>&1; then
@@ -610,6 +613,44 @@ for extra_lib in libKF6ConfigQml_arm64-v8a.so libKF6I18nLocaleData_arm64-v8a.so;
         echo "Bundled missing QML plugin dep: $extra_lib"
     fi
 done
+echo "=== Patching QtWindowInsetsController to prevent system bars flashing on clicks/keys ==="
+python3 - "$CRAFT_ROOT" "$KDENLIVE_BUILD/src/android-build" <<'PY'
+from pathlib import Path
+import re, sys
+
+roots = [Path(p) for p in sys.argv[1:] if Path(p).is_dir()]
+hits = []
+for r in roots:
+    for f in r.rglob("QtWindowInsetsController.java"):
+        hits.append(f)
+# Also check gradle qtAndroidDir property if present.
+for bgradle in Path(sys.argv[2]).rglob("gradle.properties"):
+    txt = bgradle.read_text(encoding="utf-8", errors="ignore")
+    for m in re.finditer(r"(?:qt5?AndroidDir)\s*=\s*(.+)", txt):
+        p = Path(m.group(1).strip())
+        if p.is_dir():
+            for f in p.rglob("QtWindowInsetsController.java"):
+                if f not in hits:
+                    hits.append(f)
+
+if not hits:
+    raise SystemExit("ERROR: QtWindowInsetsController.java not found under Craft/android-build!")
+
+guard = """        if (com.anything.kdenlive.KdenliveActivity.isImmersiveEnabled())
+            return;
+"""
+pat = re.compile(r"(static\s+void\s+(?:showNormal|showExpanded)\s*\(\s*Activity\s+\w+\s*\)\s*\{\s*\n)")
+for f in hits:
+    txt = f.read_text(encoding="utf-8")
+    if "KdenliveActivity.isImmersiveEnabled()" in txt:
+        print("Already patched:", f)
+        continue
+    new_txt, n = pat.subn(lambda m: m.group(1) + guard, txt)
+    if n < 2:
+        raise SystemExit(f"ERROR: Expected >=2 showNormal/showExpanded matches in {f}, got {n}")
+    f.write_text(new_txt, encoding="utf-8")
+    print(f"Patched {f} ({n} methods)")
+PY
 cmake --build "$KDENLIVE_BUILD" --target kdenlive_make_apk || \
     cmake --build "$KDENLIVE_BUILD" --target apk || {
         echo "=== Deployment settings ===" >&2

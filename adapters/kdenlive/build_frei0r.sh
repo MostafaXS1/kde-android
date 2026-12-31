@@ -9,7 +9,7 @@ WORK="${2:-/tmp/kdenlive-frei0r-build}"
 API="${ANDROID_API:-28}"
 JOBS="$(nproc 2>/dev/null || echo 4)"
 
-FREI0R_VERSION="${FREI0R_VERSION:-2.3.3}"
+FREI0R_VERSION="${FREI0R_VERSION:-3.10.0}"
 FREI0R_URL="https://github.com/dyne/frei0r/archive/refs/tags/v${FREI0R_VERSION}.tar.gz"
 STAMP="frei0r-${FREI0R_VERSION}-android-arm64"
 
@@ -42,6 +42,9 @@ cmake -G Ninja -S "$SRC" -B "$BLD" \
     -DCMAKE_INSTALL_PREFIX="$PREFIX" \
     -DWITHOUT_OPENCV=ON \
     -DWITHOUT_GAVL=ON \
+    -DWITHOUT_CAIRO=ON \
+    -DWITHOUT_OPENGL=ON \
+    -DWITHOUT_FACERECOGNITION=ON \
     -DCMAKE_DISABLE_FIND_PACKAGE_Cairo=ON \
     -DCMAKE_DISABLE_FIND_PACKAGE_OpenCV=ON \
     -DCMAKE_DISABLE_FIND_PACKAGE_Gavl=ON \

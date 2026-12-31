@@ -28,7 +28,7 @@ if [[ -n "$FREI0R_PREFIX" && -f "$FREI0R_PREFIX/lib/pkgconfig/frei0r.pc" ]]; the
     FREI0R_ENABLED=ON
 fi
 GLAX_ENABLED=ON
-MLT_STAMP="mlt-${MLT_VERSION}-mediacodec-sdl2${SDL2_ENABLED}-frei0r${FREI0R_ENABLED}-glax${GLAX_ENABLED}-libass"
+MLT_STAMP="mlt-${MLT_VERSION}-mediacodec-sdl2${SDL2_ENABLED}-frei0r${FREI0R_ENABLED}-3100-glax${GLAX_ENABLED}-libass-frei0rcreatefix"
 if [[ -f "$PREFIX/lib/cmake/Mlt7/Mlt7Config.cmake" ]] && grep -q "$MLT_STAMP" "$PREFIX/.kdenlive-mlt-stamp" 2>/dev/null; then
     echo "MLT ${MLT_STAMP} already installed in $PREFIX"
     exit 0
