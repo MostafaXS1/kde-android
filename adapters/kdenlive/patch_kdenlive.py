@@ -866,28 +866,59 @@ def patch_v17_fixes(root: Path) -> None:
             mw.write_text(txt.replace(old_mp, new_mp, 1), encoding="utf-8")
             print("kdenlive src/mainwindow.cpp: guarded slotUpdateMousePosition against bogus startup pos")
 
-    # 2. Widen Splash.qml Resolution/FPS ComboBoxes so "Full HD 1920x1080" never truncates.
-    sp = root / "src/dialogs/Splash.qml"
-    if sp.is_file():
+    # 2. Widen Splash.qml Resolution/FPS ComboBoxes so "Full HD 1920x1080" never truncates,
+    #    and ensure background Image in Splash.qml / Simplesplash.qml loads synchronously behind
+    #    content with explicit error logging if Qt6 ES3 rejects the texture.
+    import re
+    for qml_rel in ("src/dialogs/Splash.qml", "src/dialogs/Simplesplash.qml"):
+        sp = root / qml_rel
+        if not sp.is_file():
+            continue
         txt = sp.read_text(encoding="utf-8")
-        old_pc = """                                    ComboBox {
+        if qml_rel.endswith("Splash.qml"):
+            old_pc = """                                    ComboBox {
                                         id: profileCombo"""
-        new_pc = """                                    ComboBox {
+            new_pc = """                                    ComboBox {
                                         id: profileCombo
                                         implicitWidth: 230
                                         Layout.minimumWidth: 230"""
-        if old_pc in txt and "implicitWidth: 230" not in txt:
-            txt = txt.replace(old_pc, new_pc, 1)
-        old_fc = """                                    ComboBox {
+            if old_pc in txt and "implicitWidth: 230" not in txt:
+                txt = txt.replace(old_pc, new_pc, 1)
+            old_fc = """                                    ComboBox {
                                         id: fpsCombo"""
-        new_fc = """                                    ComboBox {
+            new_fc = """                                    ComboBox {
                                         id: fpsCombo
                                         implicitWidth: 130
                                         Layout.minimumWidth: 130"""
-        if old_fc in txt and "implicitWidth: 130" not in txt:
-            txt = txt.replace(old_fc, new_fc, 1)
+            if old_fc in txt and "implicitWidth: 130" not in txt:
+                txt = txt.replace(old_fc, new_fc, 1)
+        if "splash-background" in txt and "Splash background load failed" not in txt:
+            def _patch_bg_img(m: re.Match) -> str:
+                body = m.group(0)
+                if "asynchronous:" in body:
+                    body = re.sub(r"asynchronous\s*:\s*true", "asynchronous: false", body)
+                inject = (
+                    "\n            z: -1"
+                    "\n            asynchronous: false"
+                    "\n            onStatusChanged: if (status === Image.Error) "
+                    "console.warn('Splash background load failed:', source, status)"
+                )
+                if "z:" in body:
+                    inject = inject.replace("\n            z: -1", "")
+                if "asynchronous: false" in body:
+                    inject = inject.replace("\n            asynchronous: false", "")
+                return body[:-1] + inject + "\n        }"
+            txt_new, count = re.subn(
+                r"Image\s*\{[^{}]*splash-background[^{}]*\}",
+                _patch_bg_img,
+                txt,
+                count=1,
+            )
+            if count:
+                txt = txt_new
+                print(f"kdenlive {qml_rel}: patched background Image (z:-1, sync load, error log)")
         sp.write_text(txt, encoding="utf-8")
-        print("kdenlive src/dialogs/Splash.qml: widened profileCombo & fpsCombo")
+        print(f"kdenlive {qml_rel}: splash fixes applied")
 
     # 3. Point default KdenliveSettings ffmpeg/ffplay/ffprobe paths at bundled nativeLibraryDir binaries on Android.
     main_cpp = root / "src/main.cpp"

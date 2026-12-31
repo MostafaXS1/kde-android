@@ -5,6 +5,8 @@ on:
     branches: [main, testing]
     paths:
       - "adapters/kdenlive/**"
+      - "qt-common/**"
+      - "build.sh"
       - ".github/workflows/kdenlive.yml"
   workflow_dispatch:
 
@@ -17,7 +19,7 @@ concurrency:
 
 jobs:
   build-kdenlive:
-    name: Build Kdenlive (arm64-v8a, MediaCodec GPU)
+    name: Build Kdenlive (arm64-v8a, MediaCodec GPU + Full Codecs)
     runs-on: ubuntu-latest
     timeout-minutes: 180
 
@@ -34,18 +36,16 @@ jobs:
           sudo docker image prune -af || true
           df -h
 
-      - name: Restore FFmpeg MediaCodec + MLT + Craft deps cache
+      - name: Restore Qt/KF6/Media/MLT deps cache
         id: cache-deps
         uses: actions/cache/restore@v4
         with:
           path: .kdenlive-cache
-          key: kdenlive-android-deps-v5-qt611-${{ hashFiles('adapters/kdenlive/build_ffmpeg_mediacodec.sh', 'adapters/kdenlive/build_kddockwidgets.sh', 'adapters/kdenlive/build_kf6_extra.sh', 'adapters/kdenlive/build_breeze_icons.sh', 'adapters/kdenlive/build_sdl2_audio.sh', 'adapters/kdenlive/build_mlt.sh', 'adapters/kdenlive/patch_mlt.py', 'adapters/kdenlive/craft.ini') }}
+          key: kdenlive-android-deps-v6-qt611-${{ hashFiles('qt-common/build_*.sh', 'qt-common/patch_mlt.py', 'qt-common/craft.ini', 'adapters/kdenlive/craft.ini') }}
           restore-keys: |
+            kdenlive-android-deps-v6-qt611-
             kdenlive-android-deps-v5-qt611-
             kdenlive-android-deps-v4-qt611-
-            kdenlive-android-deps-v3-qt611-
-            kdenlive-android-deps-v2-qt611-
-            kdenlive-android-deps-v1-qt611-
 
       - name: Pull KDE android-qt611-ci image
         run: |
@@ -69,8 +69,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p .kdenlive-cache output logs
-          chmod +x adapters/kdenlive/*.sh adapters/kdenlive/*.py
-          # Remove any stale incomplete craftroot cache from earlier run
+          chmod +x build.sh qt-common/*.sh qt-common/*.py adapters/kdenlive/*.sh adapters/kdenlive/*.py
           rm -rf .kdenlive-cache/craftroot || true
           docker run --rm --user root \
             -v "$GITHUB_WORKSPACE:/ws" \
@@ -80,7 +79,7 @@ jobs:
             -e KDENLIVE_KEYSTORE_PASSWORD \
             -e KDENLIVE_KEY_ALIAS \
             invent-registry.kde.org/sysadmin/ci-images/android-qt611-ci:latest \
-            bash /ws/adapters/kdenlive/ci_build.sh 2>&1 | tee logs/kdenlive-build.log
+            bash /ws/qt-common/build-qt-app.sh kdenlive 2>&1 | tee logs/kdenlive-build.log
           test -s output/kdenlive-arm64-v8a.apk
 
       - name: Save built deps cache (even if APK step needs another pass)
