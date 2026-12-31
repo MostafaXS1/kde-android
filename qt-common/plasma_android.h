@@ -1276,6 +1276,35 @@ public:
                 }
             }
             disableCompletionPopups(m_content.data());
+            if (m_content && m_content->layout()) {
+                m_content->layout()->activate();
+            }
+            if (!m_isFileDialog && m_content && !m_content->inherits("RenderWidget")) {
+                const QRect b = m_overlay->rect().adjusted(12, 12, -12, -12);
+                const int maxW = qMax(360, int(b.width() * 0.92));
+                const int maxH = qMax(240, int(b.height() * 0.90));
+                const int minW = qMin(360, maxW);
+                const int minH = qMin(240, maxH);
+                QSize postHint = m_content->sizeHint()
+                                     .expandedTo(m_content->minimumSizeHint())
+                                     .expandedTo(m_content->minimumSize());
+                if (m_content->layout()) {
+                    postHint = postHint.expandedTo(m_content->layout()->totalSizeHint())
+                                   .expandedTo(m_content->layout()->totalMinimumSize());
+                }
+                if (postHint.height() < 220) {
+                    postHint.setWidth(qMax(560, postHint.width()));
+                }
+                const int desiredW = qBound(minW, postHint.width() + 24, maxW);
+                const int desiredH = qBound(minH, postHint.height() + 58, maxH);
+                if (desiredW > width() || desiredH > height()) {
+                    const int nw = qMax(width(), desiredW);
+                    const int nh = qMax(height(), desiredH);
+                    const int nx = qBound(b.left(), b.left() + (b.width() - nw) / 2, qMax(b.left(), b.right() - nw + 1));
+                    const int ny = qBound(b.top(), b.top() + (b.height() - nh) / 2, qMax(b.top(), b.bottom() - nh + 1));
+                    setGeometry(nx, ny, nw, nh);
+                }
+            }
             if (m_body && m_body->layout()) {
                 m_body->layout()->activate();
             }
@@ -1579,8 +1608,19 @@ private:
             h = qBound(minH, int(bounds.height() * 0.86), maxH);
         } else {
             QSize hint = m_content ? m_content->sizeHint() : QSize(640, 420);
+            if (m_content) {
+                hint = hint.expandedTo(m_content->minimumSizeHint()).expandedTo(m_content->minimumSize());
+                if (m_content->layout()) {
+                    hint = hint.expandedTo(m_content->layout()->totalSizeHint())
+                               .expandedTo(m_content->layout()->totalMinimumSize());
+                }
+            }
             if (hint.width() < 260 || hint.height() < 80) {
                 hint = QSize(qMax(520, hint.width()), qMax(360, hint.height()));
+            }
+            if (hint.height() < 220) {
+                // Short prompt/Warning/Question dialogs need breathing room so Breeze text + buttons never clip.
+                hint.setWidth(qMax(560, hint.width()));
             }
             if (m_content && m_content->width() > hint.width() && m_content->width() < bounds.width()) {
                 hint.setWidth(m_content->width());
@@ -1588,8 +1628,8 @@ private:
             if (m_content && m_content->height() > hint.height() && m_content->height() < bounds.height()) {
                 hint.setHeight(m_content->height());
             }
-            // Account for 34px Breeze/KWin titlebar + body margins
-            const QSize desired(hint.width() + 18, hint.height() + 54);
+            // Account for 34px Breeze/KWin titlebar + frame border + body margins
+            const QSize desired(hint.width() + 24, hint.height() + 58);
             w = qBound(minW, desired.width(), maxW);
             h = qBound(minH, desired.height(), maxH);
         }

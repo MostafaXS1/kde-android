@@ -60,6 +60,13 @@ Or trigger the `Build Kdenlive Android` workflow on GitHub Actions.
 2. Create `adapters/<app>/prepare.sh` to copy `qt-common/plasma_android.h`, apply any app-specific patches, and stage `adapters/<app>/android/`.
 3. Add a thin `.github/workflows/<app>.yml` invoking `bash /ws/qt-common/build-qt-app.sh <app>`.
 
-## License
+## Signing & Releases
 
-MIT (see [LICENSE](LICENSE)). Kdenlive, KDE Frameworks, Breeze, MLT, Frei0r, and bundled media libraries retain their respective upstream licenses.
+- Package ID: `com.anything.kdenlive` (`arm64-v8a`, `minSdk = 28`, `targetSdk = 36`).
+- Persistent release signing uses GitHub Actions secrets: `KDENLIVE_KEYSTORE_BASE64`, `KDENLIVE_KEYSTORE_PASSWORD`, `KDENLIVE_KEY_ALIAS`, and optional `KDENLIVE_KEY_PASSWORD`. Without them, CI falls back to an ephemeral keystore and warns loudly.
+- Pushing a `v*` tag (or running `workflow_dispatch` with `publish_release=true` and `release_tag`) publishes a signed GitHub Release with `SHA256SUMS.txt` and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- Default `versionName`: `27.03.70-android-unofficial` (clearly marked as an unofficial port; overridable via `KDENLIVE_VERSION_NAME` / `KDENLIVE_VERSION_CODE`).
+
+## License & Notices
+
+The build scripts and adapter code in this repo are MIT-licensed (see [LICENSE](LICENSE)). The compiled APK combines GPLv2+/GPLv3/LGPL upstream software (including Kdenlive, FFmpeg `--enable-gpl --enable-version3`, `libx264`, `libx265`, `vid.stab`, Frei0r, Rubber Band, FFTW3, MLT, KDE Frameworks 6, Breeze 6, and Qt 6) and is distributed under GPLv3 terms — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

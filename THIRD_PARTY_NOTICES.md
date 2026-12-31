@@ -1,0 +1,42 @@
+# Third-Party Notices & License Attribution
+
+**kdenlive-android** is an **unofficial** community Android port and build system for KDE Kdenlive (`com.anything.kdenlive`). It is not affiliated with, sponsored by, or endorsed by KDE e.V. or the Kdenlive team.
+
+The build scripts and adapter code in this repository are licensed under the MIT License (see [LICENSE](LICENSE)). The compiled APK distributes combined work under **GPL-3.0-or-later** due to GPLv3/GPLv2+ upstream components listed below.
+
+## Corresponding Source
+
+All build scripts, patches, and exact dependency versions used to produce the APK are published in this repository:
+- Repository: https://github.com/MostafaXS1/kdenlive-android
+- Build driver: `qt-common/build-qt-app.sh` and `qt-common/build_*.sh`
+- Kdenlive patches: `adapters/kdenlive/patch_kdenlive.py`, `adapters/kdenlive/android_render.h`, `qt-common/plasma_android.h`
+- MLT patches: `qt-common/patch_mlt.py`
+
+## Bundled Upstream Components
+
+| Component | License | Upstream Source |
+|---|---|---|
+| **Kdenlive** | GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL | https://invent.kde.org/multimedia/kdenlive |
+| **MLT** (`v7.42.0`) | LGPL-2.1-or-later / GPL-2.0-or-later (plusgpl, vidstab, rubberband) | https://github.com/mltframework/mlt |
+| **FFmpeg** (`7.1.1`, `--enable-gpl --enable-version3`) | GPL-3.0-or-later | https://ffmpeg.org/releases/ |
+| **x264** | GPL-2.0-or-later | https://code.videolan.org/videolan/x264 |
+| **x265** (`Release_4.1`) | GPL-2.0-or-later | https://bitbucket.org/multicoreware/x265_git |
+| **vid.stab** (`v1.1.2`) | GPL-2.0-or-later | https://github.com/georgmartius/vid.stab |
+| **Frei0r** (`v3.10.0`) | GPL-2.0-or-later | https://github.com/dyne/frei0r |
+| **Rubber Band** (`v4.0.0`) | GPL-2.0-or-later | https://github.com/breakfastquay/rubberband |
+| **FFTW3** (`3.3.10`) | GPL-2.0-or-later | https://www.fftw.org/ |
+| **Glaxnimate** | GPL-3.0-or-later | https://invent.kde.org/graphics/glaxnimate |
+| **libvpx** (`1.15.2`) | BSD-3-Clause | https://github.com/webmproject/libvpx |
+| **SVT-AV1** (`v2.3.0`) | BSD-3-Clause-Clear | https://github.com/AOMediaCodec/SVT-AV1 |
+| **libmp3lame** (`3.100`) | LGPL-2.1-or-later | https://lame.sourceforge.io/ |
+| **libogg** (`1.3.5`) | BSD-3-Clause | https://github.com/xiph/ogg |
+| **libvorbis** (`1.3.7`) | BSD-3-Clause | https://github.com/xiph/vorbis |
+| **libopus** (`1.5.2`) | BSD-3-Clause | https://opus-codec.org/ |
+| **libtheora** (`1.1.1`) | BSD-3-Clause | https://www.theora.org/ |
+| **libass** / **fribidi** | ISC / LGPL-2.1-or-later | https://github.com/libass/libass / https://github.com/fribidi/fribidi |
+| **pixman** (`0.44.2`) / **Cairo** (`1.18.2`) | MIT / (LGPL-2.1-only OR MPL-1.1) | https://gitlab.freedesktop.org/pixman/pixman / https://gitlab.freedesktop.org/cairo/cairo |
+| **SDL2** (`2.32.2`) | Zlib | https://github.com/libsdl-org/SDL |
+| **KDDockWidgets** (`2.4.1`) | GPL-2.0-only / GPL-3.0-only | https://github.com/KDAB/KDDockWidgets |
+| **Qt 6** / **KDE Frameworks 6** / **Breeze** | LGPL-2.1-or-later / LGPL-3.0-or-later / GPL-2.0-or-later | https://invent.kde.org/plasma/breeze / https://invent.kde.org/frameworks |
+
+*Note: Android platform libraries (`libc`, `libm`, `libdl`, `MediaCodec` NDK APIs) are provided by the user's Android OS and not redistributed in the APK.*

@@ -133,8 +133,8 @@ android {
         applicationId = "com.anything.kdenlive"
         minSdk = 28
         targetSdk = 36
-        versionCode = (System.getenv('KDENLIVE_VERSION_CODE') ?: '270370').toInteger()
-        versionName = System.getenv('KDENLIVE_VERSION_NAME') ?: '27.03.70-android'
+        versionCode = (System.getenv('KDENLIVE_VERSION_CODE') ?: '270371').toInteger()
+        versionName = System.getenv('KDENLIVE_VERSION_NAME') ?: '27.03.70-android-unofficial'
         ndk {
             abiFilters abi
         }

@@ -259,24 +259,30 @@ fi
 KS_B64_VAR="${KEYSTORE_ENV_PREFIX}_KEYSTORE_BASE64"
 KS_PASS_VAR="${KEYSTORE_ENV_PREFIX}_KEYSTORE_PASSWORD"
 KS_ALIAS_VAR="${KEYSTORE_ENV_PREFIX}_KEY_ALIAS"
+KS_KEY_PASS_VAR="${KEYSTORE_ENV_PREFIX}_KEY_PASSWORD"
 KEYSTORE="$WORK_DIR/${APP_NAME}-ci.jks"
 if [[ -n "${!KS_B64_VAR:-}" ]]; then
     echo "${!KS_B64_VAR}" | base64 -d > "$KEYSTORE"
     KEY_PASS="${!KS_PASS_VAR:-android}"
     KEY_ALIAS="${!KS_ALIAS_VAR:-${APP_NAME}android}"
+    KEY_ENTRY_PASS="${!KS_KEY_PASS_VAR:-$KEY_PASS}"
+    echo "Using persistent release signing keystore (alias=$KEY_ALIAS)"
 else
     KEY_PASS="android"
+    KEY_ENTRY_PASS="$KEY_PASS"
     KEY_ALIAS="${APP_NAME}android"
-    keytool -genkeypair -v -keystore "$KEYSTORE" -storepass "$KEY_PASS" -keypass "$KEY_PASS" \
+    echo "WARNING: ${KS_B64_VAR} not set; generating ephemeral CI keystore (in-place upgrades will NOT work!)" >&2
+    keytool -genkeypair -v -keystore "$KEYSTORE" -storepass "$KEY_PASS" -keypass "$KEY_ENTRY_PASS" \
         -alias "$KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 3650 \
         -dname "CN=${APP_TITLE} Android CI,O=${APP_NAME}-android,C=US"
 fi
+keytool -list -keystore "$KEYSTORE" -storepass "$KEY_PASS" -alias "$KEY_ALIAS" | grep -E "SHA-256|SHA256|Certificate fingerprint|Valid from" || true
 
 # Export paths expected by adapters/<app>/android/build.gradle
 export KDENLIVE_KEYSTORE="$KEYSTORE"
 export KDENLIVE_KEYSTORE_PASSWORD="$KEY_PASS"
 export KDENLIVE_KEY_ALIAS="$KEY_ALIAS"
-export KDENLIVE_KEY_PASSWORD="$KEY_PASS"
+export KDENLIVE_KEY_PASSWORD="$KEY_ENTRY_PASS"
 export KDENLIVE_INSTALL_PREFIX="$APP_INSTALL"
 export MLT_INSTALL_PREFIX="$MLT_PREFIX"
 export FFMPEG_INSTALL_PREFIX="$FFMPEG_PREFIX"
@@ -658,10 +664,10 @@ SIGNED="$OUT_DIR/$APK_FILENAME"
 "$BUILD_TOOLS/zipalign" -f -p 4 "$APK_FOUND" "$ALIGNED"
 "$BUILD_TOOLS/apksigner" sign \
     --ks "$KEYSTORE" --ks-key-alias "$KEY_ALIAS" \
-    --ks-pass "pass:$KEY_PASS" --key-pass "pass:$KEY_PASS" \
+    --ks-pass "pass:$KEY_PASS" --key-pass "pass:$KEY_ENTRY_PASS" \
     --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
     --out "$SIGNED" "$ALIGNED"
-"$BUILD_TOOLS/apksigner" verify --verbose --min-sdk-version 24 "$SIGNED"
+"$BUILD_TOOLS/apksigner" verify --verbose --print-certs --min-sdk-version 28 "$SIGNED"
 
 echo "=== APK verification ==="
 echo "Frei0r plugin count in APK: $(unzip -l "$SIGNED" | grep -c 'lib_frei0r_.*\.so' || true)"
