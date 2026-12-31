@@ -182,7 +182,11 @@ android {
         if (!stripTool) return
         file("libs/$abi").listFiles({ it.name.endsWith('.so') } as FileFilter)?.each { so ->
             so.setWritable(true)
-            exec { commandLine stripTool.absolutePath, '--strip-debug', so.absolutePath; ignoreExitValue = true }
+            def proc = new ProcessBuilder(stripTool.absolutePath, '--strip-debug', so.absolutePath)
+                .redirectErrorStream(true)
+                .start()
+            proc.inputStream.text
+            proc.waitFor()
         }
     }
 }
