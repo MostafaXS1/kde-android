@@ -679,8 +679,52 @@ def patch_renderwidget_cpp(path: Path) -> None:
         1,
     )
 
+    winid_anchor = """    winId(); // Make sure window gets created before getting the handle
+    QWindow *handle = windowHandle();
+    if ((handle != nullptr) && conf->hasGroup("RenderDialogSize")) {
+        KWindowConfig::restoreWindowSize(handle, conf->group("RenderDialogSize"));
+        resize(handle->size());
+    }"""
+    if winid_anchor in text:
+        text = text.replace(
+            winid_anchor,
+            """#ifndef Q_OS_ANDROID
+    winId(); // Make sure window gets created before getting the handle
+    QWindow *handle = windowHandle();
+    if ((handle != nullptr) && conf->hasGroup("RenderDialogSize")) {
+        KWindowConfig::restoreWindowSize(handle, conf->group("RenderDialogSize"));
+        resize(handle->size());
+    }
+#endif""",
+            1,
+        )
+    else:
+        print("warning: renderwidget.cpp winId() anchor not found")
+
     path.write_text(text, encoding="utf-8")
-    print("kdenlive src/dialogs/renderwidget.cpp: in-process Android MLT export + Movies output path patched")
+    print("kdenlive src/dialogs/renderwidget.cpp: in-process Android MLT export + Movies output path + winId guard patched")
+
+
+def patch_kdenlivedoc_cpp(path: Path) -> None:
+    text = path.read_text(encoding="utf-8")
+    if "KDENLIVE_ANDROID_MOVIES_DIR" in text:
+        print("kdenlive src/doc/kdenlivedoc.cpp: already patched")
+        return
+
+    anchor = "    return QStandardPaths::writableLocation(QStandardPaths::MoviesLocation);"
+    if anchor not in text:
+        print("warning: kdenlivedoc.cpp MoviesLocation anchor not found")
+        return
+    replacement = """#ifdef Q_OS_ANDROID
+    // KDENLIVE_ANDROID_MOVIES_DIR: Android MoviesLocation resolves inside /Android/data/<pkg>/files/Movies.
+    if (QDir(QStringLiteral("/storage/emulated/0/Movies")).exists()) {
+        return QStringLiteral("/storage/emulated/0/Movies");
+    }
+#endif
+    return QStandardPaths::writableLocation(QStandardPaths::MoviesLocation);"""
+    text = text.replace(anchor, replacement)
+    path.write_text(text, encoding="utf-8")
+    print("kdenlive src/doc/kdenlivedoc.cpp: default render/data folders redirected to /storage/emulated/0/Movies")
 
 
 def patch_renderserver_cpp(path: Path) -> None:
@@ -844,6 +888,7 @@ def main() -> int:
     patch_clipcreationdialog_cpp(root / "src/dialogs/clipcreationdialog.cpp")
     patch_renderwidget_cpp(root / "src/dialogs/renderwidget.cpp")
     patch_renderserver_cpp(root / "src/render/renderserver.cpp")
+    patch_kdenlivedoc_cpp(root / "src/doc/kdenlivedoc.cpp")
     return 0
 
 

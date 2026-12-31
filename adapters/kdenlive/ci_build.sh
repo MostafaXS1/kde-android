@@ -354,6 +354,43 @@ p.write_text("".join(out), encoding="utf-8")
 PY
 cmake -DCMAKE_INSTALL_PREFIX="$KDENLIVE_INSTALL" -P "$KDENLIVE_BUILD/cmake_install.cmake"
 
+# Inject native Android Hardware MediaCodec export presets at the top of export/profiles.xml
+EXPORT_PROFILES="$KDENLIVE_INSTALL/share/kdenlive/export/profiles.xml"
+if [[ -f "$EXPORT_PROFILES" ]]; then
+    python3 - "$EXPORT_PROFILES" <<'PY'
+from pathlib import Path
+import sys, xml.etree.ElementTree as ET
+p = Path(sys.argv[1])
+txt = p.read_text(encoding="utf-8")
+if "Android Hardware (MediaCodec)" not in txt:
+    block = """ <group renderer="avformat" type="av" id="android_mediacodec">
+  <name>Android Hardware (MediaCodec)</name>
+  <profile name="MP4-H264/AAC (Hardware)" extension="mp4"
+   audiobitrates="96,128,160,192,256,384" defaultaudiobitrate="160"
+   args="f=mp4 movflags=+faststart vcodec=h264_mediacodec pix_fmt=yuv420p ndk_codec=1 vb=8M acodec=aac ab=%audiobitrate+'k'"/>
+  <profile name="MP4-HEVC/H265/AAC (Hardware)" extension="mp4"
+   audiobitrates="96,128,160,192,256,384" defaultaudiobitrate="160"
+   args="f=mp4 movflags=+faststart vcodec=hevc_mediacodec pix_fmt=nv12 ndk_codec=1 vb=8M acodec=aac ab=%audiobitrate+'k'"/>
+  <profile name="WebM-VP9/Opus (Hardware)" extension="webm"
+   audiobitrates="96,128,160,192,256" defaultaudiobitrate="160"
+   args="f=webm vcodec=vp9_mediacodec pix_fmt=yuv420p ndk_codec=1 vb=6M acodec=opus ab=%audiobitrate+'k'"/>
+  <profile name="MP4-MPEG4/AAC (Software)" extension="mp4"
+   qualities="1,10" defaultquality="3"
+   audiobitrates="96,128,160,192,256" defaultaudiobitrate="160"
+   args="f=mp4 movflags=+faststart vcodec=mpeg4 pix_fmt=yuv420p qscale=%quality acodec=aac ab=%audiobitrate+'k'"/>
+ </group>
+"""
+    anchor = '<profiles version="0.1">'
+    assert anchor in txt, "profiles.xml anchor missing"
+    txt = txt.replace(anchor, anchor + "\n" + block, 1)
+    ET.fromstring(txt)
+    p.write_text(txt, encoding="utf-8")
+    print("Injected Android Hardware (MediaCodec) render presets into", p)
+PY
+else
+    echo "WARNING: $EXPORT_PROFILES not found for preset injection" >&2
+fi
+
 # Package kdenlive_render as libkdenlive_render.so so Android extracts it into nativeLibraryDir
 mkdir -p "$KDENLIVE_SRC/android-kdenlive/libs/arm64-v8a"
 if [[ -f "$KDENLIVE_INSTALL/bin/kdenlive_render" ]]; then

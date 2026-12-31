@@ -174,5 +174,18 @@ android {
         abortOnError false
     }
 
-    preBuild.dependsOn(copyMltPlugins, copyExtraMltFiles, copyFfmpegLibs, copyMltCoreLibs, copyMeltExecutable, copyKddwLibs, copyKf6ExtraLibs, copySdl2Libs, copyKdenliveAssets)
+    tasks.register('stripCopiedLibs') {
+    mustRunAfter(copyMltPlugins, copyFfmpegLibs, copyMltCoreLibs, copyMeltExecutable, copyKddwLibs, copyKf6ExtraLibs, copySdl2Libs)
+    doLast {
+        if (!ndkpath) return
+        def stripTool = fileTree("$ndkpath/toolchains/llvm/prebuilt").matching { include '**/llvm-strip' }.files.find { it.exists() }
+        if (!stripTool) return
+        file("libs/$abi").listFiles({ it.name.endsWith('.so') } as FileFilter)?.each { so ->
+            so.setWritable(true)
+            exec { commandLine stripTool.absolutePath, '--strip-debug', so.absolutePath; ignoreExitValue = true }
+        }
+    }
+}
+
+preBuild.dependsOn(copyMltPlugins, copyExtraMltFiles, copyFfmpegLibs, copyMltCoreLibs, copyMeltExecutable, copyKddwLibs, copyKf6ExtraLibs, copySdl2Libs, copyKdenliveAssets, stripCopiedLibs)
 }

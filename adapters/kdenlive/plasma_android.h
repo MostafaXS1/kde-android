@@ -52,9 +52,11 @@
 #include <QVBoxLayout>
 #include <QWheelEvent>
 #include <QWidget>
+#include <atomic>
 #include <climits>
 #ifdef Q_OS_ANDROID
 #include <QJniObject>
+#include <jni.h>
 #endif
 
 namespace kdenlive_android {
@@ -328,8 +330,8 @@ inline void applyPlasmaBreezeDark(QApplication &app)
     const QColor placeholderFg(0x7f, 0x8c, 0x8d);
     const QColor accent(0x3d, 0xae, 0xe9);
     const QColor highlight(0x1d, 0x99, 0xf3);
-    const QColor mid(0x3b, 0x40, 0x45);
-    const QColor light(0x4e, 0x51, 0x54);
+    const QColor mid(0x5a, 0x62, 0x6b);
+    const QColor light(0x6e, 0x76, 0x80);
     const QColor dark(0x11, 0x13, 0x15);
 
     pal.setColor(QPalette::Window, windowBg);
@@ -482,8 +484,8 @@ QTabBar::tab {
     color: #bdc3c7;
     border: none;
     border-bottom: 2px solid transparent;
-    padding: 7px 14px;
-    margin-right: 2px;
+    padding: 6px 10px;
+    margin-right: 1px;
 }
 QTabBar::tab:hover {
     color: #eff0f1;
@@ -915,6 +917,12 @@ public:
                 return;
             }
             clampToOverlay();
+            if (m_isFileDialog || (m_content && m_content->inherits("RenderWidget"))) {
+                const QRect b = m_overlay->rect().adjusted(12, 12, -12, -12);
+                const int w = qBound(qMin(360, b.width()), int(b.width() * 0.88), qMax(360, int(b.width() * 0.92)));
+                const int h = qBound(qMin(240, b.height()), int(b.height() * 0.86), qMax(240, int(b.height() * 0.90)));
+                setGeometry(b.left() + (b.width() - w) / 2, b.top() + (b.height() - h) / 2, w, h);
+            }
             if (m_body && m_body->layout()) {
                 m_body->layout()->activate();
             }
@@ -1242,6 +1250,20 @@ inline PlasmaWindowFrame *PlasmaPopupOverlay::topFrame() const
     return nullptr;
 }
 
+class PlasmaPopupWM;
+
+inline std::atomic<PlasmaPopupWM *> &g_popupWm()
+{
+    static std::atomic<PlasmaPopupWM *> inst{nullptr};
+    return inst;
+}
+
+inline std::atomic<bool> &g_hasModalOrPopup()
+{
+    static std::atomic<bool> flag{false};
+    return flag;
+}
+
 class PlasmaPopupWM : public QObject
 {
 public:
@@ -1251,6 +1273,33 @@ public:
     {
         m_lpTimer->setSingleShot(true);
         connect(m_lpTimer, &QTimer::timeout, this, [this]() { fireLongPressRightClick(); });
+        g_popupWm().store(this);
+    }
+
+    ~PlasmaPopupWM() override
+    {
+        if (g_popupWm().load() == this) {
+            g_popupWm().store(nullptr);
+        }
+    }
+
+    void handleAndroidBack()
+    {
+        if (QWidget *pop = QApplication::activePopupWidget()) {
+            pop->close();
+            syncModalFlag();
+            return;
+        }
+        if (PlasmaWindowFrame *top = activeTopFrame()) {
+            top->closePopup();
+            syncModalFlag();
+        }
+    }
+
+    void syncModalFlag()
+    {
+        const bool any = (QApplication::activePopupWidget() != nullptr) || hasVisibleFrame();
+        g_hasModalOrPopup().store(any);
     }
 
 protected:
@@ -1386,6 +1435,7 @@ protected:
                     frame->dismissFrame();
                 }
             }
+            syncModalFlag();
         } else if (event->type() == QEvent::Show) {
             if (auto *mw = qobject_cast<QMainWindow *>(w)) {
                 if (mw->isWindow()) {
@@ -1423,6 +1473,7 @@ protected:
                 }
             }
             maybeManage(w);
+            syncModalFlag();
         }
 
         return QObject::eventFilter(watched, event);
@@ -1658,3 +1709,19 @@ inline void setupPlasmaAndPopupWM(QApplication &app)
 }
 
 } // namespace kdenlive_android
+
+#ifdef Q_OS_ANDROID
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_anything_kdenlive_KdenliveActivity_nativeHandleBack(JNIEnv *, jclass)
+{
+    if (!kdenlive_android::g_hasModalOrPopup().load()) {
+        return JNI_FALSE;
+    }
+    auto *wm = kdenlive_android::g_popupWm().load();
+    if (!wm) {
+        return JNI_FALSE;
+    }
+    QMetaObject::invokeMethod(wm, [wm]() { wm->handleAndroidBack(); }, Qt::QueuedConnection);
+    return JNI_TRUE;
+}
+#endif

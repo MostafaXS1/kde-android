@@ -42,13 +42,15 @@ public class KdenliveActivity extends QtActivity {
     private static final String TAG = "KdenliveAndroid";
     private static final String PREFS = "kdenlive_assets";
     private static final String PREFS_SETTINGS = "kdenlive_android_settings";
-    private static final String KEY_ASSETS_VERSION = "extracted_version";
+    private static final String KEY_ASSETS_VERSION = "extracted_version_v2";
     private static final String KEY_IMMERSIVE = "immersive_mode";
     private static final String KEY_LONG_PRESS_MS = "long_press_ms";
     public static final int DEFAULT_LONG_PRESS_MS = 500;
     public static final int MIN_LONG_PRESS_MS = 135;
     public static final int MAX_LONG_PRESS_MS = 4000;
-    private static final String[] ASSET_ROOTS = {"mlt-7", "kdenlive", "icons", "qml"};
+    private static final String[] ASSET_ROOTS = {"mlt-7", "icons", "qml"};
+
+    private static native boolean nativeHandleBack();
 
     private static volatile KdenliveActivity sInstance;
     private static volatile boolean sImmersiveMode = true;
@@ -94,6 +96,21 @@ public class KdenliveActivity extends QtActivity {
             });
         }
         applyImmersiveMode();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                    () -> {
+                        boolean handled = false;
+                        try {
+                            handled = nativeHandleBack();
+                        } catch (Throwable ignored) {
+                        }
+                        if (!handled) {
+                            // Keep unsaved projects alive in background instead of destroying Activity.
+                            moveTaskToBack(true);
+                        }
+                    });
+        }
         // QtActivity resets window insets after surface creation; re-apply once settled if immersive.
         getWindow().getDecorView().postDelayed(() -> {
             if (sImmersiveMode) applyImmersiveMode();
@@ -274,6 +291,7 @@ public class KdenliveActivity extends QtActivity {
         Os.setenv("MLT_NO_VDPAU", "1", true);
         Os.setenv("SDL_AUDIODRIVER", "aaudio", false);
         Os.setenv("QT_QUICK_CONTROLS_STYLE", "Basic", true);
+        Os.setenv("QT_ANDROID_DISABLE_ACCESSIBILITY", "1", true);
         // Fit Kdenlive's full desktop layout (including timeline tracks) onto phone aspect ratios
         // such as 20:9 (2400x1080 @ 400dpi, raw 960x432dp -> 1956x880dp logical).
         // Tablets with >= 720dp short edge keep native Qt scaling untouched.
@@ -343,8 +361,15 @@ public class KdenliveActivity extends QtActivity {
                 Log.w(TAG, "Asset root missing or skipped: " + root + " (" + e.getMessage() + ")");
             }
         }
+        // Extract assets/kdenlive/* directly into getFilesDir() so QStandardPaths::AppDataLocation
+        // finds effects/, transitions/ (incl. dissolve.xml), export/profiles.xml, lumas/, layouts/, etc.
+        try {
+            copyAssetTree(assets, "kdenlive", getFilesDir());
+        } catch (IOException e) {
+            Log.w(TAG, "Asset root kdenlive missing or skipped (" + e.getMessage() + ")");
+        }
         prefs.edit().putString(KEY_ASSETS_VERSION, versionTag).apply();
-        Log.i(TAG, "Extracted Kdenlive/MLT assets for version " + versionTag);
+        Log.i(TAG, "Extracted Kdenlive/MLT assets (v2 AppDataLayout) for version " + versionTag);
     }
 
     private void copyAssetTree(AssetManager assets, String assetPath, File outFile) throws IOException {
