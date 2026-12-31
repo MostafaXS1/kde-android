@@ -763,16 +763,17 @@ if [[ -n "${EXPECTED_CERT_SHA256:-}" ]]; then
 fi
 
 echo "=== APK verification ($ANDROID_ABI) ==="
-APK_ENTRIES="$(unzip -Z1 "$SIGNED")"
-FREI0R_COUNT="$(printf '%s\n' "$APK_ENTRIES" | grep -c 'lib_frei0r_.*\.so' || true)"
-BREEZE_COUNT="$(printf '%s\n' "$APK_ENTRIES" | grep -c 'breeze6' || true)"
+APK_ENTRIES_FILE="$WORK_DIR/apk-entries.txt"
+unzip -Z1 "$SIGNED" > "$APK_ENTRIES_FILE"
+FREI0R_COUNT="$(grep -c 'lib_frei0r_.*\.so' "$APK_ENTRIES_FILE" || true)"
+BREEZE_COUNT="$(grep -c 'breeze6' "$APK_ENTRIES_FILE" || true)"
 echo "Frei0r plugin count in APK: $FREI0R_COUNT"
 echo "Breeze6 style plugin in APK: $BREEZE_COUNT"
 [[ "$FREI0R_COUNT" -gt 20 ]] || { echo "ERROR: Unexpectedly few Frei0r plugins in APK ($FREI0R_COUNT)" >&2; exit 1; }
 [[ "$BREEZE_COUNT" -ge 1 ]] || { echo "ERROR: Breeze6 QStyle plugin missing from APK" >&2; exit 1; }
-FOREIGN_ABIS="$(printf '%s\n' "$APK_ENTRIES" | grep -E '^lib/(arm64-v8a|x86_64|armeabi-v7a|x86|mips64|mips)/' | cut -d/ -f2 | sort -u | grep -vx "$ANDROID_ABI" || true)"
+FOREIGN_ABIS="$(grep -E '^lib/(arm64-v8a|x86_64|armeabi-v7a|x86|mips64|mips)/' "$APK_ENTRIES_FILE" | cut -d/ -f2 | sort -u | grep -vx "$ANDROID_ABI" || true)"
 [[ -z "$FOREIGN_ABIS" ]] || { echo "ERROR: APK contains foreign ABI libs: $FOREIGN_ABIS" >&2; exit 1; }
-printf '%s\n' "$APK_ENTRIES" | grep -qx "lib/${ANDROID_ABI}/lib${MAIN_TARGET}_${ANDROID_ABI}.so" || {
+grep -Fxq "lib/${ANDROID_ABI}/lib${MAIN_TARGET}_${ANDROID_ABI}.so" "$APK_ENTRIES_FILE" || {
     echo "ERROR: Main native library lib/${ANDROID_ABI}/lib${MAIN_TARGET}_${ANDROID_ABI}.so missing from APK" >&2
     exit 1
 }
