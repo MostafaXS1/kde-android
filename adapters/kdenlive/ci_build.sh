@@ -54,18 +54,12 @@ echo "CRAFT_ROOT=${CRAFT_ROOT:-<not-found>}"
 [[ -n "$CRAFT_ROOT" && -d "$CRAFT_ROOT" ]] || { echo "ERROR: Could not locate Qt6 Android prefix in container" >&2; exit 1; }
 
 # ------------------------------------------------------------------
-# Stage 1: Build/reuse MediaCodec-enabled FFmpeg (shared libs)
-# ------------------------------------------------------------------
-FFMPEG_PREFIX="$CACHE_DIR/ffmpeg-mediacodec-arm64"
-echo "=== Stage 1: FFmpeg MediaCodec ==="
-bash "$ADAPTER/build_ffmpeg_mediacodec.sh" "$FFMPEG_PREFIX" "$WORK_DIR/ffmpeg"
-
-# ------------------------------------------------------------------
-# Stage 2: Build/reuse KF6 + KDDockWidgets + Imath + OTIO via Craft
+# Stage 1: Build/reuse KF6 + KDDockWidgets + Imath + OTIO via Craft
+# (runs before FFmpeg so FFmpeg/libass reuse Craft's freetype + harfbuzz)
 # ------------------------------------------------------------------
 DEPS_PREFIX="$CACHE_DIR/kde-deps-arm64"
 mkdir -p "$DEPS_PREFIX"
-echo "=== Stage 2: Kdenlive KF6 & Qt6 Dependencies ==="
+echo "=== Stage 1: Kdenlive KF6 & Qt6 Dependencies ==="
 
 # Inspect what KF6/Qt6/media packages already exist in CRAFT_ROOT
 echo "Preinstalled cmake configs:"
@@ -198,18 +192,32 @@ echo "=== Stage 2b: KDDockWidgets 2.4.1 ==="
 bash "$ADAPTER/build_kddockwidgets.sh" "$KDDW_PREFIX" "$CRAFT_ROOT" "$WORK_DIR/kddw"
 
 # ------------------------------------------------------------------
-# Stage 2e: Build/reuse SDL2 2.32.2 (AAudio/OpenSL ES for MLT sdl2_audio)
+# Stage 2e: Build/reuse SDL2 2.32.2 (AAudio/OpenSL ES + ffplay)
 # ------------------------------------------------------------------
 SDL2_PREFIX="$CACHE_DIR/sdl2-arm64"
-echo "=== Stage 2e: SDL2 2.32.2 Android audio ==="
+echo "=== Stage 2e: SDL2 2.32.2 Android audio/video ==="
 bash "$ADAPTER/build_sdl2_audio.sh" "$SDL2_PREFIX" "$WORK_DIR/sdl2"
 
 # ------------------------------------------------------------------
-# Stage 3: Build/reuse patched MLT v7.42.0 (MediaCodec + SDL2 audio + Android plugin loader)
+# Stage 2f: Build/reuse Frei0r v2.3.3 pure-C/C++ plugins
+# ------------------------------------------------------------------
+FREI0R_PREFIX="$CACHE_DIR/frei0r-arm64"
+echo "=== Stage 2f: Frei0r v2.3.3 plugins ==="
+bash "$ADAPTER/build_frei0r.sh" "$FREI0R_PREFIX" "$WORK_DIR/frei0r"
+
+# ------------------------------------------------------------------
+# Stage 2g: Build/reuse MediaCodec FFmpeg 7.1.1 + ffmpeg/ffprobe/ffplay + libass/fribidi
+# ------------------------------------------------------------------
+FFMPEG_PREFIX="$CACHE_DIR/ffmpeg-mediacodec-arm64"
+echo "=== Stage 2g: FFmpeg MediaCodec + ffmpeg/ffprobe/ffplay + libass ==="
+bash "$ADAPTER/build_ffmpeg_mediacodec.sh" "$FFMPEG_PREFIX" "$WORK_DIR/ffmpeg" "$CRAFT_ROOT" "$SDL2_PREFIX"
+
+# ------------------------------------------------------------------
+# Stage 3: Build/reuse patched MLT v7.42.0 (MediaCodec + SDL2 + Frei0r + Glaxnimate)
 # ------------------------------------------------------------------
 MLT_PREFIX="$CACHE_DIR/mlt-arm64"
-echo "=== Stage 3: MLT v7.42.0 (MediaCodec + SDL2 audio + Android plugin loader) ==="
-bash "$ADAPTER/build_mlt.sh" "$MLT_PREFIX" "$CRAFT_ROOT" "$FFMPEG_PREFIX" "$WORK_DIR/mlt" "$SDL2_PREFIX"
+echo "=== Stage 3: MLT v7.42.0 (MediaCodec + SDL2 + Frei0r + Glaxnimate) ==="
+bash "$ADAPTER/build_mlt.sh" "$MLT_PREFIX" "$CRAFT_ROOT" "$FFMPEG_PREFIX" "$WORK_DIR/mlt" "$SDL2_PREFIX" "$FREI0R_PREFIX"
 
 # ------------------------------------------------------------------
 # Stage 4: Fetch, patch, build & package Kdenlive APK
@@ -222,6 +230,26 @@ rm -rf "$KDENLIVE_SRC" "$KDENLIVE_BUILD" "$KDENLIVE_INSTALL"
 echo "=== Stage 4: Clone & Patch Kdenlive ==="
 git clone --depth=1 https://invent.kde.org/multimedia/kdenlive.git "$KDENLIVE_SRC"
 bash "$ADAPTER/prepare.sh" kdenlive Kdenlive "$KDENLIVE_SRC" release
+
+# Convert splash-background.webp -> PNG so Splash.qml never depends on runtime WebP decoding.
+if [[ -f "$KDENLIVE_SRC/data/pics/splash-background.webp" ]]; then
+    SPLASH_PNG="$KDENLIVE_SRC/data/pics/splash-background.png"
+    if command -v dwebp >/dev/null 2>&1; then
+        dwebp "$KDENLIVE_SRC/data/pics/splash-background.webp" -o "$SPLASH_PNG" || true
+    elif command -v convert >/dev/null 2>&1; then
+        convert "$KDENLIVE_SRC/data/pics/splash-background.webp" "$SPLASH_PNG" || true
+    elif python3 -c "from PIL import Image; Image.open('$KDENLIVE_SRC/data/pics/splash-background.webp').save('$SPLASH_PNG')" 2>/dev/null; then
+        true
+    elif command -v ffmpeg >/dev/null 2>&1; then
+        ffmpeg -y -i "$KDENLIVE_SRC/data/pics/splash-background.webp" "$SPLASH_PNG" || true
+    fi
+    if [[ -s "$SPLASH_PNG" ]]; then
+        sed -i 's|splash-background\.webp|splash-background.png|g' "$KDENLIVE_SRC/src/icons.qrc" "$KDENLIVE_SRC/src/dialogs/Splash.qml"
+        echo "Converted splash-background.webp -> splash-background.png"
+    else
+        echo "WARNING: No host WebP decoder found for splash-background.webp" >&2
+    fi
+fi
 
 # Ensure Qt6 Android keystore exists (secret-backed if supplied, else ephemeral CI key)
 KEYSTORE="$WORK_DIR/kdenlive-ci.jks"
@@ -246,6 +274,7 @@ export FFMPEG_INSTALL_PREFIX="$FFMPEG_PREFIX"
 export KDDW_INSTALL_PREFIX="$KDDW_PREFIX"
 export KF6_EXTRA_PREFIX="$CACHE_DIR/kf6-extra-arm64"
 export SDL2_INSTALL_PREFIX="$SDL2_PREFIX"
+export FREI0R_INSTALL_PREFIX="$FREI0R_PREFIX"
 export BREEZE_PREFIX="$CACHE_DIR/breeze-icons"
 export ANDROID_ABI="arm64-v8a"
 
@@ -612,7 +641,8 @@ SIGNED="$OUT_DIR/kdenlive-arm64-v8a.apk"
 "$BUILD_TOOLS/apksigner" verify --verbose --min-sdk-version 24 "$SIGNED"
 "$BUILD_TOOLS/aapt2" dump badging "$SIGNED" | head -n 30 || true
 echo "=== APK bundled native/MLT verification ==="
-unzip -l "$SIGNED" | grep -E "libkdenlive|lib_mltplugin_|libmelt\.so|libavcodec\.so|libkddockwidgets|libxml2|libomp\.so|assets/mlt-7/profiles/hdv_1080_25p" | head -n 100 || true
+unzip -l "$SIGNED" | grep -E "libkdenlive|lib_mltplugin_|libmelt\.so|libffmpeg\.so|libffprobe\.so|libffplay\.so|libass\.so|libfribidi\.so|libavcodec\.so|libkddockwidgets|libxml2|libomp\.so|assets/mlt-7/profiles/hdv_1080_25p" | head -n 100 || true
+echo "Frei0r plugin count in APK: $(unzip -l "$SIGNED" | grep -c 'lib_frei0r_.*\.so' || true)"
 echo "=== Verify MediaCodec HW codecs & full DT_NEEDED closure inside APK ==="
 VERIFY_DIR="$WORK_DIR/apk-verify"
 rm -rf "$VERIFY_DIR" && mkdir -p "$VERIFY_DIR"

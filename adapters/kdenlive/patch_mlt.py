@@ -133,6 +133,41 @@ def patch_consumer_sdl2_audio(path: Path) -> None:
     print("mlt consumer_sdl2_audio.c: SDL_SetMainReady patched for Android")
 
 
+def patch_frei0r_factory(path: Path) -> None:
+    if not path.is_file():
+        print("mlt frei0r/factory.c: not present, skipping")
+        return
+    text = path.read_text(encoding="utf-8")
+    if "lib_frei0r_" in text:
+        print("mlt frei0r/factory.c: Android lib_frei0r_ filter already patched")
+        return
+
+    list_anchor = '        mlt_properties_dir_list(direntries, dirname, "*" LIBSUF, 1);'
+    if list_anchor not in text:
+        raise SystemExit("ERROR: MLT frei0r/factory.c dir_list anchor not found")
+
+    list_repl = """#ifdef __ANDROID__
+        // Android APK nativeLibraryDir only extracts lib*.so; frei0r plugins are named lib_frei0r_<name>.so.
+        mlt_properties_dir_list(direntries, dirname, "lib_frei0r_*" LIBSUF, 1);
+#else
+        mlt_properties_dir_list(direntries, dirname, "*" LIBSUF, 1);
+#endif"""
+    text = text.replace(list_anchor, list_repl, 1)
+
+    short_anchor = "            char *shortname = name + strlen(dirname) + 1;"
+    if short_anchor not in text:
+        raise SystemExit("ERROR: MLT frei0r/factory.c shortname anchor not found")
+    short_repl = """            char *shortname = name + strlen(dirname) + 1;
+#ifdef __ANDROID__
+            if (strncmp(shortname, "lib_frei0r_", 11) == 0) {
+                shortname += 11;
+            }
+#endif"""
+    text = text.replace(short_anchor, short_repl, 1)
+    path.write_text(text, encoding="utf-8")
+    print("mlt frei0r/factory.c: Android lib_frei0r_ prefix loader patched")
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         print("Usage: patch_mlt.py <mlt-source-dir>", file=sys.stderr)
@@ -141,6 +176,7 @@ def main() -> int:
     patch_producer_avformat(root / "src/modules/avformat/producer_avformat.c")
     patch_mlt_repository(root / "src/framework/mlt_repository.c")
     patch_consumer_sdl2_audio(root / "src/modules/sdl2/consumer_sdl2_audio.c")
+    patch_frei0r_factory(root / "src/modules/frei0r/factory.c")
     return 0
 
 

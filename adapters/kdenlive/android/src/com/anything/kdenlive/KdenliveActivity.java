@@ -42,7 +42,7 @@ public class KdenliveActivity extends QtActivity {
     private static final String TAG = "KdenliveAndroid";
     private static final String PREFS = "kdenlive_assets";
     private static final String PREFS_SETTINGS = "kdenlive_android_settings";
-    private static final String KEY_ASSETS_VERSION = "extracted_version_v2";
+    private static final String KEY_ASSETS_VERSION = "extracted_version_v3";
     private static final String KEY_IMMERSIVE = "immersive_mode";
     private static final String KEY_LONG_PRESS_MS = "long_press_ms";
     public static final int DEFAULT_LONG_PRESS_MS = 500;
@@ -55,6 +55,8 @@ public class KdenliveActivity extends QtActivity {
     private static volatile KdenliveActivity sInstance;
     private static volatile boolean sImmersiveMode = true;
     private static volatile int sLongPressMs = DEFAULT_LONG_PRESS_MS;
+    private boolean mInApplyImmersive = false;
+    private long mLastSyncImmersiveMs = 0L;
     private final Runnable mImmersiveReapplyTask = () -> {
         if (sImmersiveMode) {
             applyImmersiveMode();
@@ -83,13 +85,18 @@ public class KdenliveActivity extends QtActivity {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             getWindow().setDecorFitsSystemWindows(!sImmersiveMode);
             getWindow().getDecorView().setOnApplyWindowInsetsListener((v, insets) -> {
-                if (sImmersiveMode
+                if (sImmersiveMode && !mInApplyImmersive
                         && (insets.isVisible(WindowInsets.Type.statusBars())
                             || insets.isVisible(WindowInsets.Type.navigationBars()))) {
-                    // Trailing-edge re-apply beats QtWindowInsetsController.showNormal() firing twice ~120ms apart
-                    // when QDialogs are created before PlasmaPopupWM reparents them.
+                    // Cancel QtWindowInsetsController.showNormal() synchronously on the same frame so
+                    // system bars never flash in for ~0.5s when menus, popups, or dialogs open.
+                    long now = android.os.SystemClock.uptimeMillis();
+                    if (now - mLastSyncImmersiveMs >= 25L) {
+                        mLastSyncImmersiveMs = now;
+                        applyImmersiveMode();
+                    }
                     v.removeCallbacks(mImmersiveReapplyTask);
-                    v.postDelayed(mImmersiveReapplyTask, 180L);
+                    v.post(mImmersiveReapplyTask);
                 }
                 return v.onApplyWindowInsets(insets);
             });
@@ -159,6 +166,8 @@ public class KdenliveActivity extends QtActivity {
         try (FileOutputStream out = new FileOutputStream(lpFile)) {
             out.write(String.valueOf(ms).getBytes("UTF-8"));
         } catch (Throwable ignored) {
+        } finally {
+            mInApplyImmersive = false;
         }
     }
 
@@ -211,10 +220,10 @@ public class KdenliveActivity extends QtActivity {
             act.applyImmersiveMode();
             act.getWindow().getDecorView().postDelayed(() -> {
                 if (sImmersiveMode) act.applyImmersiveMode();
-            }, 400);
+            }, 80);
             act.getWindow().getDecorView().postDelayed(() -> {
                 if (sImmersiveMode) act.applyImmersiveMode();
-            }, 1200);
+            }, 250);
         });
     }
 
@@ -283,7 +292,9 @@ public class KdenliveActivity extends QtActivity {
         Os.setenv("MLT_DATA", mltData.getAbsolutePath(), true);
         Os.setenv("MLT_PROFILES_PATH", mltProfiles.getAbsolutePath(), true);
         Os.setenv("MLT_PRESETS_PATH", mltPresets.getAbsolutePath(), true);
-        Os.setenv("MLT_REPOSITORY_DENY", "libmltqt:libmltglaxnimate", true);
+        Os.setenv("MLT_REPOSITORY_DENY", "libmltqt", true);
+        Os.setenv("FREI0R_PATH", nativeLibDir, true);
+        Os.setenv("LD_LIBRARY_PATH", nativeLibDir, true);
 
         // Enable Android hardware video decoding by default via our patched MLT avformat producer.
         Os.setenv("MLT_AVFORMAT_HWACCEL", "mediacodec", false);
@@ -441,6 +452,10 @@ public class KdenliveActivity extends QtActivity {
 
     @SuppressWarnings("deprecation")
     private void applyImmersiveMode() {
+        if (mInApplyImmersive) {
+            return;
+        }
+        mInApplyImmersive = true;
         try {
             if (sImmersiveMode) {
                 getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
@@ -466,6 +481,17 @@ public class KdenliveActivity extends QtActivity {
                                     | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                                     | View.SYSTEM_UI_FLAG_FULLSCREEN);
                 }
+                // Keep QtRootLayout from shifting content insets during transient showNormal() calls.
+                try {
+                    Class<?> rootCls = Class.forName("org.qtproject.qt.android.QtRootLayout");
+                    Object root = rootCls.getDeclaredMethod("findIn", android.app.Activity.class)
+                            .invoke(null, this);
+                    if (root != null) {
+                        rootCls.getDeclaredMethod("setContentInsetEnabled", boolean.class)
+                                .invoke(root, Boolean.FALSE);
+                    }
+                } catch (Throwable ignored) {
+                }
             } else {
                 getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -484,6 +510,8 @@ public class KdenliveActivity extends QtActivity {
                 }
             }
         } catch (Throwable ignored) {
+        } finally {
+            mInApplyImmersive = false;
         }
     }
 }

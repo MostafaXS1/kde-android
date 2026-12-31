@@ -455,7 +455,7 @@ def patch_splash_cpp(path: Path) -> None:
 
 def patch_wizard_cpp(path: Path) -> None:
     text = path.read_text(encoding="utf-8")
-    if "KDENLIVE_ANDROID_WIZARD_V2" in text:
+    if "KDENLIVE_ANDROID_WIZARD_V3" in text:
         print("kdenlive src/dialogs/wizard.cpp: already patched")
         return
 
@@ -470,7 +470,7 @@ def patch_wizard_cpp(path: Path) -> None:
             """#ifdef Q_OS_WIN
     kdenliverenderpath = QCoreApplication::applicationDirPath() + QStringLiteral("/kdenlive_render.exe");
 #elif defined(Q_OS_ANDROID)
-    // KDENLIVE_ANDROID_WIZARD_V2: bundled as libkdenlive_render.so (actual export runs in-process).
+    // KDENLIVE_ANDROID_WIZARD_V3: bundled as libkdenlive_render.so (actual export runs in-process).
     kdenliverenderpath = QCoreApplication::applicationDirPath() + QStringLiteral("/libkdenlive_render.so");
 #else
     kdenliverenderpath = QCoreApplication::applicationDirPath() + QStringLiteral("/kdenlive_render");
@@ -479,6 +479,27 @@ def patch_wizard_cpp(path: Path) -> None:
         )
     else:
         print("warning: wizard.cpp fixKdenliveRenderPath anchor not found")
+
+    # Resolve built-in Android FFmpeg tools packaged in nativeLibraryDir as libffmpeg.so/libffplay.so/libffprobe.so.
+    ff_anchors = [
+        (
+            '    if (KdenliveSettings::ffmpegpath().isEmpty() || !QFileInfo::exists(KdenliveSettings::ffmpegpath())) {\n        exepath = QStandardPaths::findExecutable(QStringLiteral("ffmpeg%1").arg(FFMPEG_SUFFIX), mltpath);',
+            '    if (KdenliveSettings::ffmpegpath().isEmpty() || !QFileInfo::exists(KdenliveSettings::ffmpegpath())) {\n#ifdef Q_OS_ANDROID\n        const QString bundledFfmpeg = qApp->applicationDirPath() + QStringLiteral("/libffmpeg.so");\n        if (QFileInfo::exists(bundledFfmpeg)) {\n            exepath = bundledFfmpeg;\n            KdenliveSettings::setFfmpegpath(bundledFfmpeg);\n        }\n        if (exepath.isEmpty())\n#endif\n        exepath = QStandardPaths::findExecutable(QStringLiteral("ffmpeg%1").arg(FFMPEG_SUFFIX), mltpath);',
+        ),
+        (
+            '    if (KdenliveSettings::ffplaypath().isEmpty() || !QFileInfo::exists(KdenliveSettings::ffplaypath())) {\n        playpath = QStandardPaths::findExecutable(QStringLiteral("ffplay%1").arg(FFMPEG_SUFFIX), mltpath);',
+            '    if (KdenliveSettings::ffplaypath().isEmpty() || !QFileInfo::exists(KdenliveSettings::ffplaypath())) {\n#ifdef Q_OS_ANDROID\n        const QString bundledFfplay = qApp->applicationDirPath() + QStringLiteral("/libffplay.so");\n        if (QFileInfo::exists(bundledFfplay)) {\n            playpath = bundledFfplay;\n            KdenliveSettings::setFfplaypath(bundledFfplay);\n        }\n        if (playpath.isEmpty())\n#endif\n        playpath = QStandardPaths::findExecutable(QStringLiteral("ffplay%1").arg(FFMPEG_SUFFIX), mltpath);',
+        ),
+        (
+            '    if (KdenliveSettings::ffprobepath().isEmpty() || !QFileInfo::exists(KdenliveSettings::ffprobepath())) {\n        probepath = QStandardPaths::findExecutable(QStringLiteral("ffprobe%1").arg(FFMPEG_SUFFIX), mltpath);',
+            '    if (KdenliveSettings::ffprobepath().isEmpty() || !QFileInfo::exists(KdenliveSettings::ffprobepath())) {\n#ifdef Q_OS_ANDROID\n        const QString bundledFfprobe = qApp->applicationDirPath() + QStringLiteral("/libffprobe.so");\n        if (QFileInfo::exists(bundledFfprobe)) {\n            probepath = bundledFfprobe;\n            KdenliveSettings::setFfprobepath(bundledFfprobe);\n        }\n        if (probepath.isEmpty())\n#endif\n        probepath = QStandardPaths::findExecutable(QStringLiteral("ffprobe%1").arg(FFMPEG_SUFFIX), mltpath);',
+        ),
+    ]
+    for old_f, new_f in ff_anchors:
+        if old_f in text:
+            text = text.replace(old_f, new_f, 1)
+        else:
+            print(f"warning: wizard.cpp ffmpeg anchor not found: {old_f[:55]!r}")
 
     sdl_anchor = """        } else {
             // SDL module
@@ -502,7 +523,8 @@ def patch_wizard_cpp(path: Path) -> None:
     else:
         print("warning: wizard.cpp sdl/rtaudio anchor not found")
 
-    # Suppress optional desktop-only module/CLI warnings on Android so first launch stays clean.
+    # Hide desktop-only VAAPI/NVIDIA checkboxes and show Android MediaCodec status.
+    # Frei0r, avfilter.subtitles, glaxnimate, ffmpeg, ffplay, ffprobe are now bundled and checked live.
     hw_anchor = """#if defined(Q_OS_MAC)
         cb_vaapi->setVisible(false);
 #endif"""
@@ -520,80 +542,8 @@ def patch_wizard_cpp(path: Path) -> None:
             1,
         )
 
-    optional_blocks = [
-        (
-            """        if (!hasFrei0r) {
-            // Frei0r effects not found
-            qDebug() << "Missing Frei0r module";
-            m_warnings.append(
-                i18n("<li>Missing package: <b>Frei0r</b> effects (frei0r-plugins)<br/>provides many effects and transitions. Install recommended</li>"));
-        }""",
-            """#ifndef Q_OS_ANDROID
-        if (!hasFrei0r) {
-            // Frei0r effects not found
-            qDebug() << "Missing Frei0r module";
-            m_warnings.append(
-                i18n("<li>Missing package: <b>Frei0r</b> effects (frei0r-plugins)<br/>provides many effects and transitions. Install recommended</li>"));
-        }
-#endif""",
-        ),
-        (
-            """            if (!hasSubtitle) {
-                // avfilter.subtitles effect not found
-                qDebug() << "Missing avfilter.subtitles module";
-                m_warnings.append(i18n("<li>Missing filter: <b>avfilter.subtitles</b><br/>required for subtitle feature. Install recommended</li>"));
-            }""",
-            """#ifndef Q_OS_ANDROID
-            if (!hasSubtitle) {
-                // avfilter.subtitles effect not found
-                qDebug() << "Missing avfilter.subtitles module";
-                m_warnings.append(i18n("<li>Missing filter: <b>avfilter.subtitles</b><br/>required for subtitle feature. Install recommended</li>"));
-            }
-#endif""",
-        ),
-        (
-            """        // Animation module
-        if (!producersItemList.contains(QStringLiteral("glaxnimate"))) {
-            qDebug() << "Missing Glaxnimate MLT module";
-            m_warnings.append(i18n("<li>Missing MLT module: <b>glaxnimate</b><br/>required to load Lottie animations</li>"));
-            m_brokenModule = true;
-        }""",
-            """#ifndef Q_OS_ANDROID
-        // Animation module
-        if (!producersItemList.contains(QStringLiteral("glaxnimate"))) {
-            qDebug() << "Missing Glaxnimate MLT module";
-            m_warnings.append(i18n("<li>Missing MLT module: <b>glaxnimate</b><br/>required to load Lottie animations</li>"));
-            m_brokenModule = true;
-        }
-#endif""",
-        ),
-        (
-            """                warnings.append(i18n("<li>Missing app: <b>ffmpeg</b><br/>required for proxy clips and transcoding</li>"));""",
-            """#ifndef Q_OS_ANDROID
-                warnings.append(i18n("<li>Missing app: <b>ffmpeg</b><br/>required for proxy clips and transcoding</li>"));
-#endif""",
-        ),
-        (
-            """                infos.append(i18n("<li>Missing app: <b>ffplay</b><br/>recommended for some preview jobs</li>"));""",
-            """#ifndef Q_OS_ANDROID
-                infos.append(i18n("<li>Missing app: <b>ffplay</b><br/>recommended for some preview jobs</li>"));
-#endif""",
-        ),
-        (
-            """                infos.append(i18n("<li>Missing app: <b>ffprobe</b><br/>recommended for extra clip analysis</li>"));""",
-            """#ifndef Q_OS_ANDROID
-                infos.append(i18n("<li>Missing app: <b>ffprobe</b><br/>recommended for extra clip analysis</li>"));
-#endif""",
-        ),
-    ]
-    for old_b, new_b in optional_blocks:
-        if old_b in text:
-            text = text.replace(old_b, new_b, 1)
-        else:
-            print(f"warning: wizard.cpp optional block not found: {old_b[:60]!r}")
-
     path.write_text(text, encoding="utf-8")
-    print("kdenlive src/dialogs/wizard.cpp: libkdenlive_render.so & clean Android checks patched")
+    print("kdenlive src/dialogs/wizard.cpp: libkdenlive_render.so + bundled ffmpeg/ffplay/ffprobe + live checks patched")
 
 
 def patch_renderwidget_cpp(path: Path) -> None:
@@ -877,6 +827,95 @@ def patch_v16_fixes(root: Path) -> None:
                 print("kdenlive src/effects/effectstack/view/effectstackview.cpp: drag hotspot patched")
 
 
+def patch_v17_fixes(root: Path) -> None:
+    # 1. Prevent bogus startup timeline mouse position ("137:03:55:08 / 00:00:00:00").
+    tw = root / "src/timeline2/view/timelinewidget.cpp"
+    if tw.is_file():
+        txt = tw.read_text(encoding="utf-8")
+        old_em = "    Q_EMIT updateTimelineMousePos(int((offset + mapFromGlobal(QCursor::pos()).x()) / timelineController.scaleFactor()), timelineController.duration());"
+        new_em = """    const double sf = timelineController.scaleFactor();
+#ifdef Q_OS_ANDROID
+    if (sf <= 0.01 || !underMouse()) {
+        return;
+    }
+#endif
+    const int calcPos = int((offset + mapFromGlobal(QCursor::pos()).x()) / (sf > 0.0 ? sf : 1.0));
+    Q_EMIT updateTimelineMousePos(qMax(0, calcPos), timelineController.duration());"""
+        if old_em in txt:
+            tw.write_text(txt.replace(old_em, new_em, 1), encoding="utf-8")
+            print("kdenlive src/timeline2/view/timelinewidget.cpp: guarded emitMousePos scale/hover")
+
+    mw = root / "src/mainwindow.cpp"
+    if mw.is_file():
+        txt = mw.read_text(encoding="utf-8")
+        old_mp = """    if (pos >= 0) {
+        m_mousePosition = pos;
+    }"""
+        new_mp = """    if (pos >= 0) {
+#ifdef Q_OS_ANDROID
+        // Ignore bogus startup/unhovered timeline cursor positions (e.g. 137:03:55:08).
+        const bool hovering = getCurrentTimeline() && getCurrentTimeline()->underMouse();
+        if (hovering || pos <= qMax(duration, 0) + 90000) {
+            m_mousePosition = pos;
+        }
+#else
+        m_mousePosition = pos;
+#endif
+    }"""
+        if old_mp in txt:
+            mw.write_text(txt.replace(old_mp, new_mp, 1), encoding="utf-8")
+            print("kdenlive src/mainwindow.cpp: guarded slotUpdateMousePosition against bogus startup pos")
+
+    # 2. Widen Splash.qml Resolution/FPS ComboBoxes so "Full HD 1920x1080" never truncates.
+    sp = root / "src/dialogs/Splash.qml"
+    if sp.is_file():
+        txt = sp.read_text(encoding="utf-8")
+        old_pc = """                                    ComboBox {
+                                        id: profileCombo"""
+        new_pc = """                                    ComboBox {
+                                        id: profileCombo
+                                        implicitWidth: 230
+                                        Layout.minimumWidth: 230"""
+        if old_pc in txt and "implicitWidth: 230" not in txt:
+            txt = txt.replace(old_pc, new_pc, 1)
+        old_fc = """                                    ComboBox {
+                                        id: fpsCombo"""
+        new_fc = """                                    ComboBox {
+                                        id: fpsCombo
+                                        implicitWidth: 130
+                                        Layout.minimumWidth: 130"""
+        if old_fc in txt and "implicitWidth: 130" not in txt:
+            txt = txt.replace(old_fc, new_fc, 1)
+        sp.write_text(txt, encoding="utf-8")
+        print("kdenlive src/dialogs/Splash.qml: widened profileCombo & fpsCombo")
+
+    # 3. Point default KdenliveSettings ffmpeg/ffplay/ffprobe paths at bundled nativeLibraryDir binaries on Android.
+    main_cpp = root / "src/main.cpp"
+    if main_cpp.is_file():
+        txt = main_cpp.read_text(encoding="utf-8")
+        anchor = "    kdenlive_android::setupPlasmaAndPopupWM(app);"
+        if anchor in txt and "libffmpeg.so" not in txt:
+            repl = anchor + """
+    {
+        const QString libDir = app.applicationDirPath();
+        const QString bundledFfmpeg = libDir + QStringLiteral("/libffmpeg.so");
+        const QString bundledFfprobe = libDir + QStringLiteral("/libffprobe.so");
+        const QString bundledFfplay = libDir + QStringLiteral("/libffplay.so");
+        if (QFile::exists(bundledFfmpeg)) {
+            KdenliveSettings::setFfmpegpath(bundledFfmpeg);
+        }
+        if (QFile::exists(bundledFfprobe)) {
+            KdenliveSettings::setFfprobepath(bundledFfprobe);
+        }
+        if (QFile::exists(bundledFfplay)) {
+            KdenliveSettings::setFfplaypath(bundledFfplay);
+        }
+    }"""
+            txt = txt.replace(anchor, repl, 1)
+            main_cpp.write_text(txt, encoding="utf-8")
+            print("kdenlive src/main.cpp: configured bundled libffmpeg/libffprobe/libffplay paths")
+
+
 def patch_renderserver_cpp(path: Path) -> None:
     text = path.read_text(encoding="utf-8")
     if "KDENLIVE_ANDROID_INPROC_ABORT" in text:
@@ -1040,6 +1079,7 @@ def main() -> int:
     patch_renderserver_cpp(root / "src/render/renderserver.cpp")
     patch_kdenlivedoc_cpp(root / "src/doc/kdenlivedoc.cpp")
     patch_v16_fixes(root)
+    patch_v17_fixes(root)
     return 0
 
 

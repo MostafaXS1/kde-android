@@ -2,26 +2,33 @@
 # Cross-compile MLT v7.42.0 for Android arm64-v8a against MediaCodec FFmpeg + Qt6.
 set -Eeuo pipefail
 
-PREFIX="${1:?Usage: build_mlt.sh <install-prefix> <craft-root> <ffmpeg-prefix> [work-dir] [sdl2-prefix]}"
+PREFIX="${1:?Usage: build_mlt.sh <install-prefix> <craft-root> <ffmpeg-prefix> [work-dir] [sdl2-prefix] [frei0r-prefix]}"
 CRAFT_ROOT="${2:?}"
 FFMPEG_PREFIX="${3:?}"
 WORK="${4:-/tmp/kdenlive-mlt-build}"
 SDL2_PREFIX="${5:-}"
+FREI0R_PREFIX="${6:-}"
 JOBS="$(nproc 2>/dev/null || echo 4)"
 API="${ANDROID_API:-28}"
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 MLT_VERSION="${MLT_VERSION:-7.42.0}"
 MLT_URL="https://github.com/mltframework/mlt/archive/refs/tags/v${MLT_VERSION}.tar.gz"
+GLAX_SHA="56c4a3d97978668c41a2fdca8f3b33ed93b06ab1"
 
 SDL2_ENABLED=OFF
 SDL2_CMAKE_ARGS=()
 MLT_STAMP="mlt-${MLT_VERSION}-mediacodec-noavdev"
 if [[ -n "$SDL2_PREFIX" && -f "$SDL2_PREFIX/lib/libSDL2.so" ]]; then
     SDL2_ENABLED=ON
-    MLT_STAMP="mlt-${MLT_VERSION}-mediacodec-noavdev-sdl2-mainready-skipcore"
     SDL2_CMAKE_ARGS+=(-D"SDL2_DIR=$SDL2_PREFIX/lib/cmake/SDL2")
 fi
+FREI0R_ENABLED=OFF
+if [[ -n "$FREI0R_PREFIX" && -f "$FREI0R_PREFIX/lib/pkgconfig/frei0r.pc" ]]; then
+    FREI0R_ENABLED=ON
+fi
+GLAX_ENABLED=ON
+MLT_STAMP="mlt-${MLT_VERSION}-mediacodec-sdl2${SDL2_ENABLED}-frei0r${FREI0R_ENABLED}-glax${GLAX_ENABLED}-libass"
 if [[ -f "$PREFIX/lib/cmake/Mlt7/Mlt7Config.cmake" ]] && grep -q "$MLT_STAMP" "$PREFIX/.kdenlive-mlt-stamp" 2>/dev/null; then
     echo "MLT ${MLT_STAMP} already installed in $PREFIX"
     exit 0
@@ -43,10 +50,20 @@ tar -xf "$TARBALL" -C "$WORK"
 
 python3 "$SCRIPT_DIR/patch_mlt.py" "$SRC_DIR"
 
+# Fetch Glaxnimate submodule pinned by MLT v7.42.0 (omitted from GitHub release tarball).
+GLAX_DIR="$SRC_DIR/src/modules/glaxnimate/glaxnimate"
+if [[ "$GLAX_ENABLED" == "ON" && ! -f "$GLAX_DIR/src/core/CMakeLists.txt" ]]; then
+    echo "=== Cloning Glaxnimate core submodule @ $GLAX_SHA ==="
+    rm -rf "$GLAX_DIR"
+    git clone https://invent.kde.org/graphics/glaxnimate.git "$GLAX_DIR"
+    git -C "$GLAX_DIR" checkout "$GLAX_SHA"
+    git -C "$GLAX_DIR" submodule update --init --depth 1 cmake external/thorvg/thorvg
+fi
+
 BUILD_DIR="$WORK/mlt-build"
 rm -rf "$BUILD_DIR"
 
-export PKG_CONFIG_LIBDIR="$FFMPEG_PREFIX/lib/pkgconfig:${SDL2_PREFIX:+$SDL2_PREFIX/lib/pkgconfig:}$CRAFT_ROOT/lib/pkgconfig:$PREFIX/lib/pkgconfig"
+export PKG_CONFIG_LIBDIR="$FFMPEG_PREFIX/lib/pkgconfig:${FREI0R_PREFIX:+$FREI0R_PREFIX/lib/pkgconfig:}${SDL2_PREFIX:+$SDL2_PREFIX/lib/pkgconfig:}$CRAFT_ROOT/lib/pkgconfig:$PREFIX/lib/pkgconfig"
 export PKG_CONFIG_PATH="$PKG_CONFIG_LIBDIR"
 
 HOST_NDK_LIB="$NDK/toolchains/llvm/prebuilt/linux-x86_64/lib"
@@ -113,9 +130,12 @@ cmake -G Ninja -S "$SRC_DIR" -B "$BUILD_DIR" \
     -DMOD_VORBIS=OFF \
     -DMOD_PLACEBO=OFF \
     -DMOD_NDI=OFF \
-    -DMOD_FREI0R=OFF \
+    -DMOD_FREI0R="$FREI0R_ENABLED" \
     -DMOD_GDK=OFF \
-    -DMOD_GLAXNIMATE_QT6=OFF \
+    -DMOD_GLAXNIMATE_QT6="$GLAX_ENABLED" \
+    -DGLAXNIMATE_VIDEO_ENABLED=OFF \
+    -DGLAXNIMATE_CAIRO_ENABLED=OFF \
+    -DGLAXNIMATE_CORE_KDE=OFF \
     -DMOD_JACKRACK=OFF \
     -DMOD_MOVIT=OFF \
     -DMOD_OPENCV=OFF \

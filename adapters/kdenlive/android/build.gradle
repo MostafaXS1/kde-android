@@ -28,6 +28,7 @@ ext {
     kddwPrefix = System.getenv('KDDW_INSTALL_PREFIX') ?: installPrefix
     kf6ExtraPrefix = System.getenv('KF6_EXTRA_PREFIX') ?: installPrefix
     sdl2Prefix = System.getenv('SDL2_INSTALL_PREFIX') ?: ''
+    frei0rPrefix = System.getenv('FREI0R_INSTALL_PREFIX') ?: ''
     qtAndroidBase = project.hasProperty('qt5AndroidDir') ? project.property('qt5AndroidDir') :
                     (project.hasProperty('qtAndroidDir') ? project.property('qtAndroidDir') : '')
 }
@@ -90,6 +91,23 @@ tasks.register('copyMeltExecutable', Copy) {
     into "libs/$abi"
     include "melt-7"
     rename('^melt-7$', 'libmelt.so')
+}
+
+tasks.register('copyFfmpegExecutables', Copy) {
+    onlyIf { ffmpegPrefix && file("$ffmpegPrefix/bin").exists() }
+    from "$ffmpegPrefix/bin"
+    into "libs/$abi"
+    include "ffmpeg", "ffprobe", "ffplay"
+    rename('^(ffmpeg|ffprobe|ffplay)$', 'lib$1.so')
+}
+
+// Package Frei0r plugins as lib_frei0r_<name>.so so Android extracts them into nativeLibraryDir.
+tasks.register('copyFrei0rPlugins', Copy) {
+    onlyIf { frei0rPrefix && file("$frei0rPrefix/lib/frei0r-1").exists() }
+    from "$frei0rPrefix/lib/frei0r-1"
+    into "libs/$abi"
+    include "*.so"
+    rename('^(.+)\\.so$', 'lib_frei0r_$1.so')
 }
 
 tasks.register('copyKdenliveAssets', Copy) {
@@ -175,7 +193,7 @@ android {
     }
 
     tasks.register('stripCopiedLibs') {
-    mustRunAfter(copyMltPlugins, copyFfmpegLibs, copyMltCoreLibs, copyMeltExecutable, copyKddwLibs, copyKf6ExtraLibs, copySdl2Libs)
+    mustRunAfter(copyMltPlugins, copyFfmpegLibs, copyMltCoreLibs, copyMeltExecutable, copyFfmpegExecutables, copyFrei0rPlugins, copyKddwLibs, copyKf6ExtraLibs, copySdl2Libs)
     doLast {
         if (!ndkpath) return
         def stripTool = fileTree("$ndkpath/toolchains/llvm/prebuilt").matching { include '**/llvm-strip' }.files.find { it.exists() }
@@ -191,5 +209,5 @@ android {
     }
 }
 
-preBuild.dependsOn(copyMltPlugins, copyExtraMltFiles, copyFfmpegLibs, copyMltCoreLibs, copyMeltExecutable, copyKddwLibs, copyKf6ExtraLibs, copySdl2Libs, copyKdenliveAssets, stripCopiedLibs)
+preBuild.dependsOn(copyMltPlugins, copyExtraMltFiles, copyFfmpegLibs, copyMltCoreLibs, copyMeltExecutable, copyFfmpegExecutables, copyFrei0rPlugins, copyKddwLibs, copyKf6ExtraLibs, copySdl2Libs, copyKdenliveAssets, stripCopiedLibs)
 }

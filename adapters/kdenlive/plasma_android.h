@@ -858,6 +858,18 @@ protected:
         QWidget::mouseReleaseEvent(event);
     }
 
+    void mouseDoubleClickEvent(QMouseEvent *event) override
+    {
+        if (event->button() == Qt::LeftButton && m_frame) {
+            if (auto *maxBtn = m_frame->findChild<QPushButton *>(QStringLiteral("plasmaWinBtn"))) {
+                maxBtn->click();
+            }
+            event->accept();
+            return;
+        }
+        QWidget::mouseDoubleClickEvent(event);
+    }
+
 private:
     QPointer<QWidget> m_frame;
     QLabel *m_titleLabel = nullptr;
@@ -1421,6 +1433,24 @@ protected:
             auto *te = static_cast<QTouchEvent *>(event);
             if (te->points().size() > 1) {
                 cancelLongPress();
+            }
+        }
+        // Block global QShortcut/QAction events (e.g. 'M' Add Marker) from leaking into MainWindow
+        // while a modal dialog frame is open, even when the target is a non-QWidget QShortcut.
+        if (event->type() == QEvent::Shortcut) {
+            PlasmaWindowFrame *top = activeTopFrame();
+            if (top && !QApplication::activePopupWidget()) {
+                QWidget *targetWidget = qobject_cast<QWidget *>(watched);
+                if (!targetWidget) {
+                    QObject *p = watched ? watched->parent() : nullptr;
+                    while (p && !targetWidget) {
+                        targetWidget = qobject_cast<QWidget *>(p);
+                        p = p->parent();
+                    }
+                }
+                if (!targetWidget || (targetWidget != top && !top->isAncestorOf(targetWidget))) {
+                    return true;
+                }
             }
         }
 
