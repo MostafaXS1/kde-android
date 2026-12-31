@@ -21,10 +21,19 @@ export PKG_CONFIG_PATH="$PKG_CONFIG_LIBDIR"
 
 WITHOUT_CAIRO=ON
 CAIRO_ARGS=(-DCMAKE_DISABLE_FIND_PACKAGE_Cairo=ON)
+CAIRO_LINK_FLAGS=""
 if [[ -n "$EXTRA_MEDIA_PREFIX" ]] && pkg-config --exists cairo; then
     WITHOUT_CAIRO=OFF
     CAIRO_ARGS=()
     echo "Enabling Frei0r Cairo plugins (found cairo $(pkg-config --modversion cairo))"
+    CAIRO_STATIC_LIBS="$(pkg-config --static --libs cairo 2>/tmp/cairo-pc.err || true)"
+    if [[ -n "$CAIRO_STATIC_LIBS" ]]; then
+        echo "Cairo static link flags: $CAIRO_STATIC_LIBS"
+        CAIRO_LINK_FLAGS=" $CAIRO_STATIC_LIBS"
+    else
+        echo "WARNING: pkg-config --static --libs cairo empty: $(cat /tmp/cairo-pc.err 2>/dev/null || true)"
+        CAIRO_LINK_FLAGS=" -lcairo -lpixman-1 -lpng16 -lfreetype -lz -lm"
+    fi
 fi
 
 STAMP="frei0r-${FREI0R_VERSION}-cairo${WITHOUT_CAIRO}-android-${ABI}"
@@ -48,6 +57,27 @@ BLD="$WORK/frei0r-build"
 rm -rf "$SRC" "$BLD"
 tar -xf "$TARBALL" -C "$WORK"
 
+# Place Cairo's transitive static deps (libpng16, freetype, pixman-1, zlib) in STANDARD_LIBRARIES
+# right after project(...) so ld.lld sees them *after* libcairo.a on every Cairo plugin link line.
+if [[ -n "$CAIRO_LINK_FLAGS" ]]; then
+    python3 - "$SRC/CMakeLists.txt" "$CAIRO_LINK_FLAGS" <<'PY'
+import re, sys
+from pathlib import Path
+p = Path(sys.argv[1])
+flags = " ".join(sys.argv[2].split())
+txt = p.read_text(encoding="utf-8")
+m = re.search(r'(?im)^\s*project\s*\([^)]*\)', txt)
+assert m, "project() not found in frei0r CMakeLists.txt"
+inject = (
+    f'\nstring(APPEND CMAKE_C_STANDARD_LIBRARIES " {flags}")\n'
+    f'string(APPEND CMAKE_CXX_STANDARD_LIBRARIES " {flags}")\n'
+)
+txt = txt[:m.end()] + inject + txt[m.end():]
+p.write_text(txt, encoding="utf-8")
+print("Injected Cairo static deps into Frei0r CMakeLists.txt:", flags)
+PY
+fi
+
 cmake -G Ninja -S "$SRC" -B "$BLD" \
     -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
     -DANDROID_ABI="$ABI" \
@@ -69,7 +99,8 @@ cmake -G Ninja -S "$SRC" -B "$BLD" \
     -DCMAKE_DISABLE_FIND_PACKAGE_Gavl=ON \
     -DCMAKE_C_FLAGS="-O3 -fPIC" \
     -DCMAKE_CXX_FLAGS="-O3 -fPIC" \
-    -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-z,max-page-size=16384${EXTRA_MEDIA_PREFIX:+ -L$EXTRA_MEDIA_PREFIX/lib}${CRAFT_ROOT:+ -L$CRAFT_ROOT/lib}"
+    -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-z,max-page-size=16384${EXTRA_MEDIA_PREFIX:+ -L$EXTRA_MEDIA_PREFIX/lib}${CRAFT_ROOT:+ -L$CRAFT_ROOT/lib -Wl,-rpath-link,$CRAFT_ROOT/lib}" \
+    -DCMAKE_MODULE_LINKER_FLAGS="-Wl,-z,max-page-size=16384${EXTRA_MEDIA_PREFIX:+ -L$EXTRA_MEDIA_PREFIX/lib}${CRAFT_ROOT:+ -L$CRAFT_ROOT/lib -Wl,-rpath-link,$CRAFT_ROOT/lib}"
 
 cmake --build "$BLD" --parallel "$JOBS"
 cmake --install "$BLD"
