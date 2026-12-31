@@ -39,7 +39,7 @@ OPUS_VERSION="1.5.2"
 OPUS_URL="https://ftp.osuosl.org/pub/xiph/releases/opus/opus-${OPUS_VERSION}.tar.gz"
 THEORA_VERSION="1.1.1"
 THEORA_URL="https://downloads.xiph.org/releases/theora/libtheora-${THEORA_VERSION}.tar.bz2"
-SVTAV1_VERSION="4.3.1"
+SVTAV1_VERSION="2.3.0"
 SVTAV1_URL="https://github.com/AOMediaCodec/SVT-AV1/archive/refs/tags/v${SVTAV1_VERSION}.tar.gz"
 
 STAMP="ffmpeg-${FFMPEG_VERSION}-allcodecs-mediacodec-programs-libass-${ABI}"
@@ -194,9 +194,9 @@ if [[ ! -f "$PREFIX/.codec-stamps/x265-4.1-ok" ]]; then
         -DCMAKE_C_FLAGS="-O3 -fPIC" -DCMAKE_CXX_FLAGS="-O3 -fPIC"
     cmake --build "$BLD" --parallel "$JOBS"
     cmake --install "$BLD"
-    # Replace desktop -lstdc++ with Android NDK libc++_shared.
+    # Replace desktop C++/GCC libs with Android NDK libc++_shared (word-boundary safe).
     if [[ -f "$PREFIX/lib/pkgconfig/x265.pc" ]]; then
-        sed -i 's|-lstdc++|-lc++_shared|g; s|-lgcc_s||g; s|-lgcc||g; s|-lrt||g' "$PREFIX/lib/pkgconfig/x265.pc"
+        sed -i -E 's/-lstdc\+\+/-lc++_shared/g; s/(^|[[:space:]])-l(gcc_s|gcc_eh|gcc|rt|numa)([[:space:]]|$)/\1\3/g' "$PREFIX/lib/pkgconfig/x265.pc"
     fi
     touch "$PREFIX/.codec-stamps/x265-4.1-ok"
 fi
@@ -365,6 +365,23 @@ else
     EXTRA_FFMPEG_FLAGS+=(--disable-ffplay)
 fi
 
+# Sanitize cached x265.pc (also cleans any leftover token from earlier sed pass).
+if [[ -f "$PREFIX/lib/pkgconfig/x265.pc" ]]; then
+    echo "=== x265.pc (before sanitize) ==="
+    cat "$PREFIX/lib/pkgconfig/x265.pc"
+    python3 - "$PREFIX/lib/pkgconfig/x265.pc" <<'PY'
+import re, sys
+from pathlib import Path
+p = Path(sys.argv[1])
+txt = p.read_text(encoding="utf-8")
+txt = re.sub(r'(?m)^Libs\.private:.*$', 'Libs.private: -lc++_shared -lm -ldl', txt)
+p.write_text(txt, encoding="utf-8")
+PY
+    echo "=== x265.pc (after sanitize) ==="
+    cat "$PREFIX/lib/pkgconfig/x265.pc"
+    echo "pkg-config --static --libs x265 => $(pkg-config --static --libs x265 || true)"
+fi
+
 echo "=== Final FFmpeg extra codec/feature flags: ${EXTRA_FFMPEG_FLAGS[*]} ==="
 
 TARBALL="$WORK/ffmpeg-${FFMPEG_VERSION}.tar.xz"
@@ -380,7 +397,7 @@ tar -xf "$TARBALL" -C "$WORK"
 
 (
     cd "$SRC_DIR"
-    ./configure \
+    if ! ./configure \
         --prefix="$PREFIX" \
         --enable-cross-compile \
         --target-os=android \
@@ -419,7 +436,11 @@ tar -xf "$TARBALL" -C "$WORK"
         --disable-symver \
         --extra-cflags="-O3 -fPIC -DANDROID -DSDL_MAIN_HANDLED -I$PREFIX/include" \
         --extra-ldflags="-Wl,-z,max-page-size=16384 -Wl,-Bsymbolic -L$PREFIX/lib${CRAFT_ROOT:+ -L$CRAFT_ROOT/lib -Wl,-rpath-link,$CRAFT_ROOT/lib}${SDL2_PREFIX:+ -L$SDL2_PREFIX/lib -Wl,-rpath-link,$SDL2_PREFIX/lib}" \
-        --extra-libs="-lc++_shared -lm -ldl"
+        --extra-libs="-lc++_shared -lm -ldl"; then
+        echo "=== ffbuild/config.log tail ===" >&2
+        tail -n 100 ffbuild/config.log >&2 || true
+        exit 1
+    fi
 
     make -j"$JOBS"
     make install
