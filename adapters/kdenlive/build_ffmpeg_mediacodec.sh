@@ -46,24 +46,6 @@ export PKG_CONFIG_LIBDIR="$PREFIX/lib/pkgconfig${SDL2_PREFIX:+:$SDL2_PREFIX/lib/
 export PKG_CONFIG_PATH="$PKG_CONFIG_LIBDIR"
 export PATH="$TOOLCHAIN/bin:$PATH"
 
-# Helper: patch libtool to emit unversioned *.so with exact DT_SONAME=lib<name>.so for Android APK packaging.
-patch_libtool_unversioned() {
-    local lt="$1"
-    [[ -f "$lt" ]] || return 0
-    python3 - "$lt" <<'PY'
-from pathlib import Path
-import re, sys
-p = Path(sys.argv[1])
-t = p.read_text(encoding="utf-8")
-t = re.sub(r'^library_names_spec=.*$', 'library_names_spec="$libname$shared_ext"', t, flags=re.M)
-t = re.sub(r'^soname_spec=.*$', 'soname_spec="$libname$shared_ext"', t, flags=re.M)
-t = re.sub(r'^version_type=.*$', 'version_type=none', t, flags=re.M)
-t = re.sub(r'^need_version=.*$', 'need_version=no', t, flags=re.M)
-t = re.sub(r'^shlibpath_overrides_runpath=.*$', 'shlibpath_overrides_runpath=yes', t, flags=re.M)
-p.write_text(t, encoding="utf-8")
-PY
-}
-
 # 1. Cross-compile FriBidi (required by libass)
 if [[ ! -f "$PREFIX/lib/libfribidi.so" ]]; then
     echo "=== Building FriBidi ${FRIBIDI_VERSION} ==="
@@ -80,10 +62,13 @@ if [[ ! -f "$PREFIX/lib/libfribidi.so" ]]; then
         --prefix="$PREFIX" \
         --enable-shared --disable-static \
         --disable-docs --disable-debug
-    patch_libtool_unversioned libtool
+    # Use GNU libtool's official -avoid-version flag for unversioned Android libfribidi.so.
+    sed -i 's|-version-info [^ ]*|-avoid-version|g' lib/Makefile
     make -j"$JOBS" SUBDIRS="gen.tab lib"
     make -j"$JOBS" install SUBDIRS="gen.tab lib"
     make install-data-am 2>/dev/null || true
+    # Ensure unversioned SONAME matches filename for Android APK extraction.
+    ls -la "$PREFIX/lib"/libfribidi*
 fi
 
 # 2. Cross-compile libass (enables FFmpeg avfilter.subtitles & ass filters)
@@ -119,9 +104,10 @@ if pkg-config --exists freetype2 && pkg-config --exists fribidi; then
             --disable-require-system-font-provider \
             "$ASS_HB" \
             "$ASS_FC"
-        patch_libtool_unversioned libtool
+        sed -i 's|-version-info [^ ]*|-avoid-version|g' libass/Makefile Makefile
         make -j"$JOBS"
         make install
+        ls -la "$PREFIX/lib"/libass*
     fi
     EXTRA_FFMPEG_FLAGS+=(--enable-libfreetype --enable-libfribidi --enable-libass)
     if pkg-config --exists harfbuzz; then
