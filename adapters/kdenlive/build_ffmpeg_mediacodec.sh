@@ -102,9 +102,8 @@ if pkg-config --exists freetype2 && pkg-config --exists fribidi; then
             --enable-shared --disable-static \
             --disable-asm \
             --disable-require-system-font-provider \
-            "$ASS_HB" \
             "$ASS_FC"
-        sed -i 's|-version-info [^ ]*|-avoid-version|g' libass/Makefile Makefile
+        sed -i 's|-version-info [^ ]*|-avoid-version|g' Makefile
         make -j"$JOBS"
         make install
         ls -la "$PREFIX/lib"/libass*
