@@ -29,11 +29,6 @@ if [[ -n "$KCFG_TARGETS" ]]; then
     echo "Found KF6ConfigCompilerTargets.cmake: $KCFG_TARGETS"
     KCFG_ARGS+=(-D"KCONFIGCOMPILER_PATH=$KCFG_TARGETS")
 fi
-KPKG_TARGETS="$(find "$KF6_HOST_TOOLING" "$QT_HOST_PATH" "$PREFIX" "$CRAFT_ROOT" -maxdepth 6 -name 'KF6PackageToolsTargets.cmake' 2>/dev/null | head -n 1 || true)"
-if [[ -n "$KPKG_TARGETS" ]]; then
-    echo "Found KF6PackageToolsTargets.cmake: $KPKG_TARGETS"
-    KCFG_ARGS+=(-D"KPACKAGE_TARGETSFILE=$KPKG_TARGETS")
-fi
 
 # Ordered dependency graph matching container KF6 6.33.0
 PKGS=(
@@ -145,6 +140,13 @@ PY
             ;;
     esac
 
+    PKG_KCFG_ARGS=("${KCFG_ARGS[@]}")
+    KPKG_TARGETS="$(find "$KF6_HOST_TOOLING" "$QT_HOST_PATH" "$PREFIX" "$CRAFT_ROOT" -maxdepth 6 -name 'KF6PackageToolsTargets.cmake' 2>/dev/null | head -n 1 || true)"
+    if [[ -n "$KPKG_TARGETS" ]]; then
+        echo "Found KF6PackageToolsTargets.cmake: $KPKG_TARGETS"
+        PKG_KCFG_ARGS+=(-D"KPACKAGE_TARGETSFILE=$KPKG_TARGETS")
+    fi
+
     "$QT_CMAKE" -G Ninja -S "$SRC" -B "$BLD" \
         -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
         -DANDROID_ABI="$ABI" \
@@ -162,7 +164,7 @@ PY
         -DQT_HOST_PATH="$QT_HOST_PATH" \
         -DKF6_HOST_TOOLING="$KF6_HOST_TOOLING" \
         -DQML_IMPORT_PATH="$PREFIX/qml;$CRAFT_ROOT/qml" \
-        "${KCFG_ARGS[@]}" \
+        "${PKG_KCFG_ARGS[@]}" \
         -DBUILD_TESTING=OFF \
         -DBUILD_QCH=OFF \
         -DBUILD_EXAMPLES=OFF \

@@ -273,12 +273,13 @@ jobs:
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .kdenlive-cache/${{ matrix.abi }}
-          key: kdenlive-android-deps-v7-${{ matrix.abi }}-qt611-${{ hashFiles('qt-common/build_*.sh', 'qt-common/patch_mlt.py', 'qt-common/craft.ini', 'adapters/kdenlive/craft.ini') }}
+          key: kdenlive-android-deps-v8-${{ matrix.abi }}-qt611-${{ hashFiles('qt-common/*.sh', 'qt-common/patch_mlt.py', 'qt-common/craft.ini', 'adapters/kdenlive/app.conf', 'adapters/kdenlive/craft.ini') }}
           restore-keys: |
+            kdenlive-android-deps-v8-${{ matrix.abi }}-qt611-
             kdenlive-android-deps-v7-${{ matrix.abi }}-qt611-
-            ${{ matrix.abi == 'arm64-v8a' && 'kdenlive-android-deps-v6-qt611-' || 'kdenlive-android-deps-v7-x86_64-unmatched-' }}
-            ${{ matrix.abi == 'arm64-v8a' && 'kdenlive-android-deps-v5-qt611-' || 'kdenlive-android-deps-v7-x86_64-unmatched-' }}
-            ${{ matrix.abi == 'arm64-v8a' && 'kdenlive-android-deps-v4-qt611-' || 'kdenlive-android-deps-v7-x86_64-unmatched-' }}
+            ${{ matrix.abi == 'arm64-v8a' && 'kdenlive-android-deps-v6-qt611-' || 'kdenlive-android-deps-v8-x86_64-unmatched-' }}
+            ${{ matrix.abi == 'arm64-v8a' && 'kdenlive-android-deps-v5-qt611-' || 'kdenlive-android-deps-v8-x86_64-unmatched-' }}
+            ${{ matrix.abi == 'arm64-v8a' && 'kdenlive-android-deps-v4-qt611-' || 'kdenlive-android-deps-v8-x86_64-unmatched-' }}
 
       - name: Normalize legacy arm64 cache layout
         run: |

@@ -162,29 +162,41 @@ if [[ ! -f "$PREFIX/.codec-stamps/x264-ok" ]]; then
     echo "=== Building libx264 (static -fPIC, ${ABI}) ==="
     SRC="$WORK/x264-src"
     fetch_unpack "x264-master" "$X264_URL" "$SRC"
-    X264_AS_ENV=()
     X264_AS_ARGS=()
+    X264_AS_BIN=""
     if [[ "$IS_ARM64" == "1" ]]; then
-        X264_AS_ENV=(AS="$CC")
+        X264_AS_BIN="$CC"
     elif command -v nasm >/dev/null 2>&1; then
-        X264_AS_ENV=(AS=nasm)
+        X264_AS_BIN="nasm"
     elif command -v yasm >/dev/null 2>&1; then
-        X264_AS_ENV=(AS=yasm)
+        X264_AS_BIN="yasm"
     else
         X264_AS_ARGS=(--disable-asm)
     fi
     (
         cd "$SRC"
-        CC="$CC" "${X264_AS_ENV[@]}" AR="$AR" RANLIB="$RANLIB" STRIP="$STRIP" \
-        ./configure --prefix="$PREFIX" \
-            --host="$NDK_TARGET_TRIPLE" \
-            --cross-prefix="$TOOLCHAIN/bin/llvm-" \
-            --sysroot="$SYSROOT" \
-            --enable-static --enable-pic --disable-cli \
-            --disable-opencl --disable-avs --disable-swscale \
-            --disable-lavf --disable-ffms --disable-gpac --disable-lsmash \
-            "${X264_AS_ARGS[@]}" \
-            --extra-cflags="-O3 -fPIC"
+        if [[ -n "$X264_AS_BIN" ]]; then
+            CC="$CC" AS="$X264_AS_BIN" AR="$AR" RANLIB="$RANLIB" STRIP="$STRIP" \
+            ./configure --prefix="$PREFIX" \
+                --host="$NDK_TARGET_TRIPLE" \
+                --cross-prefix="$TOOLCHAIN/bin/llvm-" \
+                --sysroot="$SYSROOT" \
+                --enable-static --enable-pic --disable-cli \
+                --disable-opencl --disable-avs --disable-swscale \
+                --disable-lavf --disable-ffms --disable-gpac --disable-lsmash \
+                --extra-cflags="-O3 -fPIC"
+        else
+            env -u AS CC="$CC" AR="$AR" RANLIB="$RANLIB" STRIP="$STRIP" \
+            ./configure --prefix="$PREFIX" \
+                --host="$NDK_TARGET_TRIPLE" \
+                --cross-prefix="$TOOLCHAIN/bin/llvm-" \
+                --sysroot="$SYSROOT" \
+                --enable-static --enable-pic --disable-cli \
+                --disable-opencl --disable-avs --disable-swscale \
+                --disable-lavf --disable-ffms --disable-gpac --disable-lsmash \
+                "${X264_AS_ARGS[@]}" \
+                --extra-cflags="-O3 -fPIC"
+        fi
         make -j"$JOBS"
         make install
     )
@@ -221,25 +233,26 @@ if [[ ! -f "$PREFIX/.codec-stamps/libvpx-${VPX_VERSION}-ok" ]]; then
     echo "=== Building libvpx ${VPX_VERSION} (static -fPIC, ${ABI}) ==="
     SRC="$WORK/libvpx-src"
     fetch_unpack "libvpx-${VPX_VERSION}" "$VPX_URL" "$SRC"
-    VPX_AS_ENV=()
     VPX_EXTRA_ARGS=(--enable-vp8 --enable-vp9 --enable-vp9-highbitdepth)
+    VPX_AS_BIN=""
     if [[ "$IS_ARM64" == "1" ]]; then
-        VPX_AS_ENV=(AS="$CC")
+        VPX_AS_BIN="$CC"
         VPX_EXTRA_ARGS+=(--disable-neon-i8mm --disable-sve --disable-sve2)
     else
         VPX_EXTRA_ARGS+=(--disable-avx512)
         if command -v nasm >/dev/null 2>&1; then
-            VPX_AS_ENV=(AS=nasm)
+            VPX_AS_BIN="nasm"
         elif command -v yasm >/dev/null 2>&1; then
-            VPX_AS_ENV=(AS=yasm)
+            VPX_AS_BIN="yasm"
         else
             # No x86 assembler available: disable x86 SIMD safely
+            VPX_AS_BIN="auto"
             VPX_EXTRA_ARGS+=(--disable-mmx --disable-sse --disable-sse2 --disable-sse3 --disable-ssse3 --disable-sse4_1 --disable-avx --disable-avx2 --disable-avx512)
         fi
     fi
     (
         cd "$SRC"
-        CC="$CC" CXX="$CXX" "${VPX_AS_ENV[@]}" LD="$CXX" AR="$AR" NM="$NM" STRIP="$STRIP" RANLIB="$RANLIB" \
+        CC="$CC" CXX="$CXX" AS="$VPX_AS_BIN" LD="$CXX" AR="$AR" NM="$NM" STRIP="$STRIP" RANLIB="$RANLIB" \
         CFLAGS="-O3 -fPIC" CXXFLAGS="-O3 -fPIC" \
         ./configure --target="$VPX_TARGET" --prefix="$PREFIX" \
             --enable-static --disable-shared --enable-pic \
