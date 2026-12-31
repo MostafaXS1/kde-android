@@ -614,42 +614,78 @@ for extra_lib in libKF6ConfigQml_arm64-v8a.so libKF6I18nLocaleData_arm64-v8a.so;
     fi
 done
 echo "=== Patching QtWindowInsetsController to prevent system bars flashing on clicks/keys ==="
-python3 - "$CRAFT_ROOT" "$KDENLIVE_BUILD/src/android-build" <<'PY'
+python3 - "$CRAFT_ROOT" "$KDENLIVE_BUILD/src/android-build" "$KDENLIVE_SRC/android-kdenlive" "$ADAPTER/android/overrides/QtWindowInsetsController.java" <<'PY'
 from pathlib import Path
-import re, sys
+import os, re, shutil, sys, zipfile
 
-roots = [Path(p) for p in sys.argv[1:] if Path(p).is_dir()]
-hits = []
-for r in roots:
-    for f in r.rglob("QtWindowInsetsController.java"):
-        hits.append(f)
-# Also check gradle qtAndroidDir property if present.
-for bgradle in Path(sys.argv[2]).rglob("gradle.properties"):
-    txt = bgradle.read_text(encoding="utf-8", errors="ignore")
-    for m in re.finditer(r"(?:qt5?AndroidDir)\s*=\s*(.+)", txt):
-        p = Path(m.group(1).strip())
-        if p.is_dir():
-            for f in p.rglob("QtWindowInsetsController.java"):
-                if f not in hits:
-                    hits.append(f)
+craft_root = Path(sys.argv[1])
+android_build = Path(sys.argv[2])
+android_kdenlive = Path(sys.argv[3])
+override_java = Path(sys.argv[4])
 
-if not hits:
-    raise SystemExit("ERROR: QtWindowInsetsController.java not found under Craft/android-build!")
+roots = [r for r in (craft_root, android_build, Path("/home/user"), Path("/opt")) if r.is_dir()]
+java_hits = []
+seen = set()
+for r in (craft_root, android_build):
+    if r.is_dir():
+        for f in r.rglob("QtWindowInsetsController.java"):
+            rp = f.resolve()
+            if rp not in seen:
+                seen.add(rp)
+                java_hits.append(f)
 
 guard = """        if (com.anything.kdenlive.KdenliveActivity.isImmersiveEnabled())
             return;
 """
 pat = re.compile(r"(static\s+void\s+(?:showNormal|showExpanded)\s*\(\s*Activity\s+\w+\s*\)\s*\{\s*\n)")
-for f in hits:
-    txt = f.read_text(encoding="utf-8")
-    if "KdenliveActivity.isImmersiveEnabled()" in txt:
-        print("Already patched:", f)
-        continue
-    new_txt, n = pat.subn(lambda m: m.group(1) + guard, txt)
-    if n < 2:
-        raise SystemExit(f"ERROR: Expected >=2 showNormal/showExpanded matches in {f}, got {n}")
-    f.write_text(new_txt, encoding="utf-8")
-    print(f"Patched {f} ({n} methods)")
+
+if java_hits:
+    for f in java_hits:
+        txt = f.read_text(encoding="utf-8")
+        if "KdenliveActivity.isImmersiveEnabled()" in txt:
+            print("Already patched java:", f)
+            continue
+        new_txt, n = pat.subn(lambda m: m.group(1) + guard, txt)
+        if n < 2:
+            raise SystemExit(f"ERROR: Expected >=2 showNormal/showExpanded matches in {f}, got {n}")
+        f.write_text(new_txt, encoding="utf-8")
+        print(f"Patched java {f} ({n} methods)")
+else:
+    if not override_java.is_file():
+        raise SystemExit(f"ERROR: Missing override file {override_java}")
+    jar_hits = []
+    search_dirs = [craft_root / "jar", craft_root / "lib", android_build / "libs"]
+    for d in search_dirs:
+        if not d.is_dir():
+            continue
+        for j in sorted(d.rglob("*.jar")):
+            try:
+                with zipfile.ZipFile(j, "r") as zf:
+                    matches = [n for n in zf.namelist() if n.startswith("org/qtproject/qt/android/QtWindowInsetsController") and n.endswith(".class")]
+                    if matches:
+                        jar_hits.append((j, matches))
+            except Exception as e:
+                print(f"NOTE: skipping jar {j}: {e}")
+    if not jar_hits:
+        # Print available jars for fast diagnosis
+        jars = [str(j) for d in search_dirs if d.is_dir() for j in sorted(d.rglob("*.jar"))]
+        raise SystemExit(f"ERROR: QtWindowInsetsController not found as .java or in jars! Scanned jars: {jars[:40]}")
+    for j, matches in jar_hits:
+        tmp = j.with_suffix(".jar.tmp")
+        with zipfile.ZipFile(j, "r") as zin, zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED) as zout:
+            drop = set(matches)
+            for info in zin.infolist():
+                if info.filename in drop:
+                    continue
+                zout.writestr(info, zin.read(info.filename))
+        os.replace(tmp, j)
+        print(f"Stripped {len(matches)} class(es) from {j}: {', '.join(matches)}")
+    # Install patched QtWindowInsetsController.java into both android-kdenlive and android-build src trees.
+    for dst_root in (android_kdenlive, android_build):
+        dst = dst_root / "src/org/qtproject/qt/android/QtWindowInsetsController.java"
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(override_java, dst)
+        print("Installed patched override:", dst)
 PY
 cmake --build "$KDENLIVE_BUILD" --target kdenlive_make_apk || \
     cmake --build "$KDENLIVE_BUILD" --target apk || {
