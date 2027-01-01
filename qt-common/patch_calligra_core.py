@@ -814,6 +814,76 @@ endif()
         "# CALLIGRA_ANDROID_WV2_ICONV",
     )
 
+    # filters/sheets/latex: upstream unconditionally compiles a
+    # QDBusAbstractAdaptor even on Android (where Qt6DBus is unavailable).
+    # Skip the adaptor and its DBus registration on Android; LaTeX export
+    # itself remains functional.
+    latex_cm = root / "filters/sheets/latex/export/CMakeLists.txt"
+    replace_exact(
+        latex_cm,
+        "   latexexportAdaptor.cc\x20\n",
+        "# CALLIGRA_ANDROID_LATEX_REMOVED_ADAPTOR\n",
+        "filters/sheets/latex/export drop adaptor source on Android",
+        "CALLIGRA_ANDROID_LATEX_REMOVED_ADAPTOR",
+    )
+    replace_exact(
+        latex_cm,
+        "ki18n_wrap_ui(kspread2tex_PART_SRCS latexexportwidget.ui )\n",
+        '''ki18n_wrap_ui(kspread2tex_PART_SRCS latexexportwidget.ui )
+
+# CALLIGRA_ANDROID_LATEX_NO_DBUS_CMAKE
+if(NOT ANDROID)
+   list(APPEND kspread2tex_PART_SRCS latexexportAdaptor.cc)
+endif()
+''',
+        "filters/sheets/latex/export skip QDBusAbstractAdaptor on Android",
+        "CALLIGRA_ANDROID_LATEX_NO_DBUS_CMAKE",
+    )
+    latex_dlg = root / "filters/sheets/latex/export/latexexportdialog.cc"
+    replace_exact(
+        latex_dlg,
+        '''#include <QDir>
+#include <QApplication>
+#include <QDBusConnection>
+''',
+        '''#include <QDir>
+#include <QApplication>
+#ifndef Q_OS_ANDROID
+#include <QDBusConnection>
+#endif
+''',
+        "latexexportdialog.cc guard QDBusConnection include",
+        "#ifndef Q_OS_ANDROID\n#include <QDBusConnection>",
+    )
+    replace_exact(
+        latex_dlg,
+        '''#include "LatexDebug.h"
+#include "latexexportAdaptor.h"
+''',
+        '''#include "LatexDebug.h"
+// CALLIGRA_ANDROID_LATEX_NO_DBUS_INCLUDE
+#ifndef Q_OS_ANDROID
+#include "latexexportAdaptor.h"
+#endif
+''',
+        "latexexportdialog.cc guard latexexportAdaptor include",
+        "CALLIGRA_ANDROID_LATEX_NO_DBUS_INCLUDE",
+    )
+    replace_exact(
+        latex_dlg,
+        '''    new LatexExportAdaptor(this);
+    QDBusConnection::sessionBus().registerObject("/filter/latex", this);
+''',
+        '''    // CALLIGRA_ANDROID_LATEX_NO_DBUS_CALL
+#ifndef Q_OS_ANDROID
+    new LatexExportAdaptor(this);
+    QDBusConnection::sessionBus().registerObject("/filter/latex", this);
+#endif
+''',
+        "latexexportdialog.cc guard LatexExportAdaptor registration",
+        "CALLIGRA_ANDROID_LATEX_NO_DBUS_CALL",
+    )
+
 
 def patch_libs_main(root: Path) -> None:
     # CMake: remove KCrash link on Android; add hooks + rc qrc.
