@@ -81,6 +81,7 @@ jobs:
           ALL_APPS = [
               "kdenlive",
               "glaxnimate",
+              "kate",
           ]
 
           event = os.environ.get("EVENT_NAME", "")
@@ -257,6 +258,10 @@ jobs:
             glaxnimate)
               BASE_VERSION="0.6.70"
               BASE_CODE="670"
+              ;;
+            kate)
+              BASE_VERSION="27.03.70"
+              BASE_CODE="270370"
               ;;
             *)
               BASE_VERSION="27.03.70"
@@ -502,7 +507,7 @@ jobs:
             exit 1
           fi
           cat > dist/RELEASE_NOTES.md <<EOF
-          **Unofficial** community Android builds (separate \`arm64-v8a\` and \`x86_64\` APKs, minSdk 28) of KDE **Kdenlive** (\`com.anything.kdenlive\`) and **Glaxnimate** (\`com.anything.glaxnimate\`), built on shared Qt6/KF6 android-anything infrastructure. Not affiliated with or endorsed by KDE.
+          **Unofficial** community Android builds (separate \`arm64-v8a\` and \`x86_64\` APKs, minSdk 28) of KDE **Kdenlive** (\`com.anything.kdenlive\`), **Glaxnimate** (\`com.anything.glaxnimate\`), and **Kate** (\`com.anything.kate\`), built on shared Qt6/KF6 android-anything infrastructure. Not affiliated with or endorsed by KDE.
 
           ### Included APKs
           - **Kdenlive** (\`kdenlive-arm64-v8a.apk\`, \`kdenlive-x86_64.apk\`):
@@ -513,12 +518,17 @@ jobs:
           - **Glaxnimate** (\`glaxnimate-arm64-v8a.apk\`, \`glaxnimate-x86_64.apk\`):
             - Mobile vector animation editor (Lottie JSON, TGS, SVG/SVGZ, RAWR, AVD, AEP, Rive, raster/spritesheet)
             - Native **ThorVG** renderer, bundled **Potrace** bitmap tracing, **FFmpeg** video/GIF/WebP export, **Cairo** PDF/PostScript formats, bundled palettes/templates/emoji, Breeze Dark icons & native Breeze 6 \`QStyle\`
-          - Both apps are signed with the shared persistent release key for in-place updates.
+          - **Kate** (\`kate-arm64-v8a.apk\`, \`kate-x86_64.apk\`):
+            - Advanced text editor with **KTextEditor 6.33.0** & **KSyntaxHighlighting** (syntax definitions/themes, code folding, minimap, multi-cursor, Vi mode, regex search/replace)
+            - Full plugin suite (filetree, project + Git, search, LSP client, tabswitcher, textfilter, snippets, symbolviewer, format, git-blame/decorations, bookmarks, build, externaltools, filebrowser, etc.) + Breeze Dark icons & native Breeze 6 \`QStyle\`
+            - **Termux / PRoot Linux backend setup**: pinned Termux v0.118.3 installer (SHA-256 verified) + `RUN_COMMAND` broker and built-in PRoot containers (Debian, Ubuntu, Alpine, Fedora, Arch; both `arm64-v8a` and `x86_64`) for `git`, build tools, formatters, and LSP servers
+          - All apps are signed with the shared persistent release key for in-place updates.
 
           ### Limitations & Notes
           - Separate per-ABI APKs (\`*-arm64-v8a.apk\` and \`*-x86_64.apk\`); no universal APK is produced. Vendor desktop GPU encoders (\`NVENC\`/\`AMF\`/\`QSV\`/\`VAAPI\`/\`VideoToolBox\`) do not exist on Android.
           - Real KDE KWin 6 cannot run in-process on Android; \`PlasmaPopupWM\` provides Breeze/KWin 6-styled window chrome.
           - Glaxnimate Python scripting (CPython/pybind11) is disabled on Android; all native C++ formats and tools are enabled.
+          - Kate desktop-only integrations (DBus, embedded Konsole KPart, KUserFeedback telemetry, KCrash, KAuth, Gpgmepp, Qt6Keychain SQL browser, and desktop GDB DAP debugger) are omitted on Android.
           - Optional Kdenlive effect families not bundled: \`ladspa\`, \`sox\`, \`bigsh0t\`, \`gavl\`, \`opencv\`, \`movit\`.
 
           ### License & Source Availability (GPLv3)

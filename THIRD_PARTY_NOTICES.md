@@ -1,6 +1,6 @@
 # Third-Party Notices & License Attribution
 
-**kdenlive-android** is an **unofficial** community Android port and build system for KDE Kdenlive (`com.anything.kdenlive`) and KDE Glaxnimate (`com.anything.glaxnimate`). It is not affiliated with, sponsored by, or endorsed by KDE e.V. or the upstream teams.
+**kdenlive-android** is an **unofficial** community Android port and build system for KDE Kdenlive (`com.anything.kdenlive`), KDE Glaxnimate (`com.anything.glaxnimate`), and KDE Kate (`com.anything.kate`). It is not affiliated with, sponsored by, or endorsed by KDE e.V. or the upstream teams.
 
 The build scripts and adapter code in this repository are licensed under the MIT License (see [LICENSE](LICENSE)). The compiled APKs distribute combined work under **GPL-3.0-or-later** due to GPLv3/GPLv2+ upstream components listed below.
 
@@ -11,6 +11,7 @@ All build scripts, patches, and exact dependency versions used to produce the AP
 - Build driver: `qt-common/build-qt-app.sh` and `qt-common/build_*.sh`
 - Kdenlive patches: `adapters/kdenlive/patch_kdenlive.py`, `adapters/kdenlive/android_render.h`, `qt-common/plasma_android.h`
 - Glaxnimate patches: `adapters/glaxnimate/patch_glaxnimate.py`, `qt-common/plasma_android.h`
+- Kate patches & Termux/PRoot bridge: `adapters/kate/patch_kate.py`, `adapters/kate/android/`, `qt-common/patch_ktexteditor.py`
 - MLT patches: `qt-common/patch_mlt.py`
 
 ## Bundled Upstream Components
@@ -27,6 +28,10 @@ All build scripts, patches, and exact dependency versions used to produce the AP
 | **Rubber Band** (`v4.0.0`) | GPL-2.0-or-later | https://github.com/breakfastquay/rubberband |
 | **FFTW3** (`3.3.10`) | GPL-2.0-or-later | https://www.fftw.org/ |
 | **Glaxnimate** | GPL-3.0-or-later | https://invent.kde.org/graphics/glaxnimate |
+| **Kate** (`27.03.70`) | LGPL-2.0-or-later / GPL-2.0-or-later | https://invent.kde.org/utilities/kate |
+| **KTextEditor** (`v6.33.0`) | LGPL-2.0-or-later | https://invent.kde.org/frameworks/ktexteditor |
+| **Termux PRoot runtime** (`proot`, `libtalloc`, `libandroid-shmem`, `xz-utils`, `liblzma`) | GPL-2.0-or-later / LGPL-2.1-or-later / MIT | https://github.com/termux/proot / https://packages.termux.dev/ |
+| **Termux app & proot-distro images** (downloaded at user request, not bundled in APK) | GPL-3.0-only / GPL-3.0-or-later | https://github.com/termux/termux-app / https://github.com/termux/proot-distro |
 | **ThorVG** (bundled with Glaxnimate) | MIT | https://github.com/thorvg/thorvg |
 | **Potrace** (`1.16`, bundled with Glaxnimate) | GPL-2.0-or-later | https://potrace.sourceforge.net/ |
 | **KDE Breeze Icons** (`v6.33.0`) | LGPL-3.0-or-later | https://invent.kde.org/frameworks/breeze-icons |

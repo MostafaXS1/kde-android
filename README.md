@@ -1,6 +1,6 @@
 # kdenlive-android
 
-Reusable **Qt 6 / KDE Frameworks 6 Android builder** (`arm64-v8a` and `x86_64`, separate per-ABI APKs, never universal) shipping **[KDE Kdenlive](https://invent.kde.org/multimedia/kdenlive)** and **[KDE Glaxnimate](https://invent.kde.org/graphics/glaxnimate)** with Android MediaCodec hardware acceleration, full software codecs, native KDE Breeze 6 styling, and an extensible `adapters/<app>/` layout so additional Qt/KF6 desktop apps can be added cleanly.
+Reusable **Qt 6 / KDE Frameworks 6 Android builder** (`arm64-v8a` and `x86_64`, separate per-ABI APKs, never universal) shipping **[KDE Kdenlive](https://invent.kde.org/multimedia/kdenlive)**, **[KDE Glaxnimate](https://invent.kde.org/graphics/glaxnimate)**, and **[KDE Kate](https://invent.kde.org/utilities/kate)** (with Termux / PRoot setup integration), native KDE Breeze 6 styling, and an extensible `adapters/<app>/` layout so additional Qt/KF6 desktop apps can be added cleanly.
 
 ## Repository Layout
 
@@ -18,6 +18,8 @@ kdenlive-android/
 │   ├── build_frei0r.sh             # Frei0r v3.10.0 video effects/transitions
 │   ├── build_kddockwidgets.sh      # KDDockWidgets 2.4.1 (Android X11 guard)
 │   ├── build_kf6_extra.sh          # KF6 v6.33.0 frameworks skipped by Craft
+│   ├── build_ktexteditor.sh        # KTextEditor v6.33.0 (Tier-4 KF6 framework) for Android
+│   ├── patch_ktexteditor.py        # Idempotent KTextEditor Android patches
 │   ├── build_mlt.sh                # MLT v7.42.0 (MediaCodec, SDL2, Frei0r, Glaxnimate, vid.stab, rubberband)
 │   ├── build_sdl2_audio.sh         # SDL2 2.32.2 (AAudio / OpenSL ES)
 │   ├── patch_mlt.py                # Idempotent MLT Android patches
@@ -38,6 +40,12 @@ kdenlive-android/
 │       ├── patch_glaxnimate.py     # Qt6 APK, FFmpeg/Cairo/Potrace, Breeze Dark, PlasmaPopupWM patches
 │       ├── ci_build.sh             # Thin wrapper calling qt-common/build-qt-app.sh glaxnimate
 │       └── android/                # AndroidManifest.xml, build.gradle, GlaxnimateActivity.java, icons
+│   └── kate/                       # Kate adapter (com.anything.kate)
+│       ├── app.conf                # Lean manifest (breeze_icons, breeze_style, kf6_extra, ktexteditor)
+│       ├── prepare.sh              # Stages bridge + Android source, fetches PRoot runtime, compiles Termux shim
+│       ├── patch_kate.py           # CMake, Qt6 APK, PlasmaPopupWM, hostprocess bridge, addon selection patches
+│       ├── ci_build.sh             # Thin wrapper calling qt-common/build-qt-app.sh kate
+│       └── android/                # Manifest, build.gradle, Java (KateActivity, TermuxSetup, TermuxBroker, KateProotInstaller), C++ bridge & shim
 └── .github/workflows/
     └── build.yml                   # GitHub Actions CI matrix (arm64-v8a + x86_64) & releases
 ```
@@ -60,11 +68,13 @@ Inside `invent-registry.kde.org/sysadmin/ci-images/android-qt611-ci:latest`:
 ./build.sh kdenlive --abi x86_64
 ./build.sh glaxnimate --abi arm64-v8a
 ./build.sh glaxnimate --abi x86_64
+./build.sh kate --abi arm64-v8a
+./build.sh kate --abi x86_64
 ```
 
 - `arm64-v8a` uses the prebuilt Qt6/KF6 prefix shipped in `android-qt611-ci` (`/home/user/android-arm64-clang`).
 - `x86_64` bootstraps the `android-x86_64-clang` Qt6/KF6 prefix via Craft binary cache (`files.kde.org/craft/Qt6`) and caches it under `.kdenlive-cache/x86_64`.
-- Every APK is strictly single-ABI (`kdenlive-arm64-v8a.apk`, `kdenlive-x86_64.apk`, `glaxnimate-arm64-v8a.apk`, `glaxnimate-x86_64.apk`); universal APKs are never produced.
+- Every APK is strictly single-ABI (`kdenlive-arm64-v8a.apk`, `kdenlive-x86_64.apk`, `glaxnimate-arm64-v8a.apk`, `glaxnimate-x86_64.apk`, `kate-arm64-v8a.apk`, `kate-x86_64.apk`); universal APKs are never produced.
 
 ### GitHub Actions CI Directives
 
@@ -88,11 +98,11 @@ Inside `invent-registry.kde.org/sysadmin/ci-images/android-qt611-ci:latest`:
 
 ## Signing & Releases
 
-- Package IDs: `com.anything.kdenlive` (Kdenlive) and `com.anything.glaxnimate` (Glaxnimate), `arm64-v8a` and `x86_64`, `minSdk = 28`, `targetSdk = 36`.
+- Package IDs: `com.anything.kdenlive` (Kdenlive), `com.anything.glaxnimate` (Glaxnimate), and `com.anything.kate` (Kate), `arm64-v8a` and `x86_64`, `minSdk = 28`, `targetSdk = 36`.
 - Persistent release signing uses GitHub Actions secrets: `KDENLIVE_KEYSTORE_BASE64`, `KDENLIVE_KEYSTORE_PASSWORD`, `KDENLIVE_KEY_ALIAS`, and optional `KDENLIVE_KEY_PASSWORD` (shared across apps; per-app `<APP>_KEYSTORE_*` or generic `APP_KEYSTORE_*` take precedence if defined). Without them, CI falls back to an ephemeral keystore and warns loudly.
 - Pushing a `v*` tag (or running `workflow_dispatch` with `publish_release=true` and `release_tag`) publishes a signed GitHub Release with per-ABI APKs, combined `SHA256SUMS.txt`, and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-- Default `versionName`: `27.03.70-android-unofficial` (Kdenlive) and `0.6.70-android-unofficial` (Glaxnimate), overridable via workflow inputs.
+- Default `versionName`: `27.03.70-android-unofficial` (Kdenlive), `0.6.70-android-unofficial` (Glaxnimate), and `27.03.70-android-unofficial` (Kate), overridable via workflow inputs.
 
 ## License & Notices
 
-The build scripts and adapter code in this repo are MIT-licensed (see [LICENSE](LICENSE)). The compiled APKs combine GPLv2+/GPLv3/LGPL upstream software (including Kdenlive, Glaxnimate, FFmpeg `--enable-gpl --enable-version3`, `libx264`, `libx265`, `vid.stab`, Frei0r, Rubber Band, FFTW3, MLT, Potrace, KDE Frameworks 6, Breeze 6, and Qt 6) and are distributed under GPLv3 terms — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+The build scripts and adapter code in this repo are MIT-licensed (see [LICENSE](LICENSE)). The compiled APKs combine GPLv2+/GPLv3/LGPL upstream software (including Kdenlive, Glaxnimate, Kate, KTextEditor, FFmpeg `--enable-gpl --enable-version3`, `libx264`, `libx265`, `vid.stab`, Frei0r, Rubber Band, FFTW3, MLT, Potrace, Termux PRoot runtime, KDE Frameworks 6, Breeze 6, and Qt 6) and are distributed under GPLv3 terms — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

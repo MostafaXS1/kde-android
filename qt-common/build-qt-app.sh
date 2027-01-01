@@ -251,6 +251,7 @@ ECM_ARGS=(-D"ECM_DIR=$ECM_DIR")
 # ------------------------------------------------------------------
 KDDW_PREFIX="${KDDW_PREFIX:-$CACHE_DIR/kddw-${ABI_SLUG}}"
 KF6_EXTRA_PREFIX="${KF6_EXTRA_PREFIX:-$CACHE_DIR/kf6-extra-${ABI_SLUG}}"
+KTEXTEDITOR_PREFIX="${KTEXTEDITOR_PREFIX:-$CACHE_DIR/ktexteditor-${ABI_SLUG}}"
 BREEZE_PREFIX="${BREEZE_PREFIX:-$CACHE_DIR/breeze-icons}"
 BREEZE_STYLE_PREFIX="${BREEZE_STYLE_PREFIX:-$CACHE_DIR/breeze-style-${ABI_SLUG}}"
 SDL2_PREFIX="${SDL2_PREFIX:-$CACHE_DIR/sdl2-${ABI_SLUG}}"
@@ -270,6 +271,10 @@ fi
 if has_feature kf6_extra; then
     echo "=== Stage 2c: Extra KF6 v6.33.0 frameworks ==="
     bash "$COMMON/build_kf6_extra.sh" "$KF6_EXTRA_PREFIX" "$CRAFT_ROOT" "$ECM_DIR" "$WORK_DIR/kf6-extra"
+fi
+if has_feature ktexteditor; then
+    echo "=== Stage 2c+: KTextEditor v6.33.0 ==="
+    bash "$COMMON/build_ktexteditor.sh" "$KTEXTEDITOR_PREFIX" "$CRAFT_ROOT" "$ECM_DIR" "$WORK_DIR/ktexteditor" "$KF6_EXTRA_PREFIX"
 fi
 if has_feature breeze_style; then
     echo "=== Stage 2d: KDE Breeze 6 QStyle (1:1 desktop menus/widgets) ==="
@@ -406,6 +411,7 @@ export MLT_INSTALL_PREFIX="$MLT_PREFIX"
 export FFMPEG_INSTALL_PREFIX="$FFMPEG_PREFIX"
 export KDDW_INSTALL_PREFIX="$KDDW_PREFIX"
 export KF6_EXTRA_PREFIX="$KF6_EXTRA_PREFIX"
+export KTEXTEDITOR_INSTALL_PREFIX="$KTEXTEDITOR_PREFIX"
 export SDL2_INSTALL_PREFIX="$SDL2_PREFIX"
 export FREI0R_INSTALL_PREFIX="$FREI0R_PREFIX"
 export BREEZE_PREFIX="$BREEZE_PREFIX"
@@ -420,6 +426,7 @@ KPKG_TARGETS="$(find "$KF6_HOST_TOOLING" "$QT_HOST_PATH" "$KF6_EXTRA_PREFIX" "$C
 [[ -n "$KPKG_TARGETS" ]] && KCFG_ARGS+=(-D"KPACKAGE_TARGETSFILE=$KPKG_TARGETS")
 
 PREFIX_PATH="$CRAFT_ROOT"
+has_feature ktexteditor && PREFIX_PATH="$KTEXTEDITOR_PREFIX;$PREFIX_PATH"
 has_feature kf6_extra && PREFIX_PATH="$KF6_EXTRA_PREFIX;$PREFIX_PATH"
 has_feature kddw && PREFIX_PATH="$KDDW_PREFIX;$PREFIX_PATH"
 has_feature mlt && PREFIX_PATH="$MLT_PREFIX;$PREFIX_PATH"
@@ -448,7 +455,7 @@ if has_feature codecs; then
     )
 fi
 
-export PKG_CONFIG_LIBDIR="$FFMPEG_PREFIX/lib/pkgconfig:$EXTRA_MEDIA_PREFIX/lib/pkgconfig:$MLT_PREFIX/lib/pkgconfig:$KDDW_PREFIX/lib/pkgconfig:$KF6_EXTRA_PREFIX/lib/pkgconfig:$CRAFT_ROOT/lib/pkgconfig"
+export PKG_CONFIG_LIBDIR="$FFMPEG_PREFIX/lib/pkgconfig:$EXTRA_MEDIA_PREFIX/lib/pkgconfig:$MLT_PREFIX/lib/pkgconfig:$KDDW_PREFIX/lib/pkgconfig:$KTEXTEDITOR_PREFIX/lib/pkgconfig:$KF6_EXTRA_PREFIX/lib/pkgconfig:$CRAFT_ROOT/lib/pkgconfig"
 export PKG_CONFIG_PATH="$PKG_CONFIG_LIBDIR"
 
 echo "=== Configure $APP_TITLE ==="
@@ -601,11 +608,52 @@ if has_feature breeze_icons && [[ -f "$BREEZE_PREFIX/breeze-icons-dark.rcc" ]]; 
     cp -f "$BREEZE_PREFIX/breeze-icons-dark.rcc" "$PKG_DIR/assets/icons/breeze/breeze-icons-dark.rcc"
 fi
 
+if has_feature ktexteditor; then
+    echo "=== Bundling KTextEditor, Kate plugins & syntax-highlighting assets ==="
+    while IFS= read -r -d '' f; do
+        cp -f "$f" "$LIBS_DIR/"
+    done < <(find "$APP_INSTALL" "$KTEXTEDITOR_PREFIX/lib" -maxdepth 5 -type f \( -name 'libkateprivate*.so' -o -name 'libplugins_kf6_ktexteditor_*.so' -o -name 'libKF6TextEditor_*.so' \) -print0 2>/dev/null)
+    KTE_PLUGIN_CNT="$(find "$LIBS_DIR" -maxdepth 1 -name 'libplugins_kf6_ktexteditor_*.so' | wc -l)"
+    echo "Bundled ktexteditor plugins in $LIBS_DIR: $KTE_PLUGIN_CNT"
+    if [[ "$KTE_PLUGIN_CNT" -lt 1 ]]; then
+        echo "ERROR: No KTextEditor/Kate plugins found in $LIBS_DIR (searched $APP_INSTALL and $KTEXTEDITOR_PREFIX)" >&2
+        find "$APP_INSTALL" -type f -name '*.so' >&2 || true
+        exit 1
+    fi
+    mkdir -p "$PKG_DIR/assets/share"
+    for share_src in \
+        "$CRAFT_ROOT/share/org.kde.syntax-highlighting" \
+        "$CRAFT_ROOT/share/kf6/syntax-highlighting" \
+        "$CRAFT_ROOT/share/kf5/syntax-highlighting"; do
+        if [[ -d "$share_src" ]]; then
+            rel="${share_src#"$CRAFT_ROOT/share/"}"
+            mkdir -p "$PKG_DIR/assets/share/$rel"
+            cp -a "$share_src/." "$PKG_DIR/assets/share/$rel/"
+            echo "Bundled syntax-highlighting assets -> assets/share/$rel"
+        fi
+    done
+    for cs_src in "$CRAFT_ROOT/share/color-schemes" "$BREEZE_STYLE_PREFIX/share/color-schemes"; do
+        if [[ -d "$cs_src" ]]; then
+            mkdir -p "$PKG_DIR/assets/share/color-schemes"
+            cp -a "$cs_src/." "$PKG_DIR/assets/share/color-schemes/" 2>/dev/null || true
+        fi
+    done
+    for extra_share in kateproject katexmltools kxmlgui5; do
+        for base_share in "$APP_INSTALL/share" "$CRAFT_ROOT/share"; do
+            if [[ -d "$base_share/$extra_share" ]]; then
+                mkdir -p "$PKG_DIR/assets/share/$extra_share"
+                cp -a "$base_share/$extra_share/." "$PKG_DIR/assets/share/$extra_share/" 2>/dev/null || true
+            fi
+        done
+    done
+fi
+
 echo "=== Collecting transitive runtime libs from CRAFT_ROOT ==="
 READELF="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
 RUNTIME_LIB_ROOTS=("$APP_INSTALL/bin" "$APP_INSTALL/lib" "$BREEZE_STYLE_PREFIX/plugins/styles")
 if has_feature kddw; then RUNTIME_LIB_ROOTS+=("$KDDW_PREFIX/lib"); fi
 if has_feature kf6_extra; then RUNTIME_LIB_ROOTS+=("$KF6_EXTRA_PREFIX/lib"); fi
+if has_feature ktexteditor; then RUNTIME_LIB_ROOTS+=("$KTEXTEDITOR_PREFIX/lib"); fi
 if has_feature sdl2; then RUNTIME_LIB_ROOTS+=("$SDL2_PREFIX/lib"); fi
 if has_feature codecs; then RUNTIME_LIB_ROOTS+=("$FFMPEG_PREFIX/lib"); fi
 if has_feature mlt; then RUNTIME_LIB_ROOTS+=("$MLT_PREFIX/lib" "$MLT_PREFIX/lib/mlt-7"); fi
@@ -625,6 +673,10 @@ SYS_LIBS = {
     "libc++_shared.so", "libOpenMAXAL.so",
 }
 provided = {f.name for r in roots for f in r.glob("*.so")} | {f.name for f in dest_dir.glob("*.so")}
+PROOT_RUNTIME_SO = {
+    "libproot.so", "libproot_loader.so", "libproot_talloc.so",
+    "libproot_shmem.so", "libproot_lzma.so", "libxz.so",
+}
 
 def needed(path: Path) -> list[str]:
     out = subprocess.check_output([readelf, "-d", str(path)], text=True, stderr=subprocess.DEVNULL)
@@ -636,7 +688,7 @@ for r in roots:
         queue.extend(f for f in r.iterdir() if f.is_file())
     else:
         queue.extend(r.glob("*.so"))
-queue.extend(dest_dir.glob("*.so"))
+queue.extend(f for f in dest_dir.glob("*.so") if f.name not in PROOT_RUNTIME_SO)
 seen = {f.resolve() for f in queue}
 copied, missing = [], set()
 while queue:
@@ -665,6 +717,66 @@ if missing:
     print(f"WARNING: unresolved DT_NEEDED libs (check androiddeployqt): {', '.join(sorted(missing))}")
 PY
 
+if has_feature ktexteditor; then
+    python3 - "$READELF" "$LIBS_DIR" "$CRAFT_ROOT/lib" "$KF6_EXTRA_PREFIX/lib" "$KTEXTEDITOR_PREFIX/lib" "$APP_INSTALL/lib" <<'PY'
+from pathlib import Path
+import re, shutil, subprocess, sys
+
+readelf, dest_dir = sys.argv[1], Path(sys.argv[2])
+search_dirs = [Path(p) for p in sys.argv[3:] if Path(p).is_dir()]
+dest_dir.mkdir(parents=True, exist_ok=True)
+SYS_LIBS = {
+    "libc.so", "libm.so", "libdl.so", "liblog.so", "libandroid.so",
+    "libEGL.so", "libGLESv1_CM.so", "libGLESv2.so", "libGLESv3.so",
+    "libOpenSLES.so", "libmediandk.so", "libaaudio.so", "libvulkan.so",
+    "libz.so", "libjnigraphics.so", "libnativewindow.so", "libcamera2ndk.so",
+    "libc++_shared.so", "libOpenMAXAL.so",
+}
+sources = {}
+for sd in search_dirs + [dest_dir]:
+    for f in sd.glob("*.so"):
+        sources.setdefault(f.name, f)
+
+def needed(path: Path) -> list[str]:
+    out = subprocess.check_output([readelf, "-d", str(path)], text=True, stderr=subprocess.DEVNULL)
+    return re.findall(r"Shared library: \[([^\]]+)\]", out)
+
+provided = {f.name for f in dest_dir.glob("*.so")}
+PROOT_RUNTIME_SO = {
+    "libproot.so", "libproot_loader.so", "libproot_talloc.so",
+    "libproot_shmem.so", "libproot_lzma.so", "libxz.so",
+}
+queue = [f for f in dest_dir.glob("*.so") if f.name not in PROOT_RUNTIME_SO]
+seen = {f.resolve() for f in queue}
+copied, missing = [], set()
+while queue:
+    cur = queue.pop()
+    try:
+        deps = needed(cur)
+    except Exception:
+        continue
+    for d in deps:
+        if d in SYS_LIBS or d.startswith("libQt6"):
+            continue
+        if d in provided and (dest_dir / d).exists():
+            continue
+        cand = sources.get(d)
+        if cand is not None and cand.is_file():
+            if cand.parent != dest_dir:
+                shutil.copy2(cand, dest_dir / d)
+                copied.append(d)
+            provided.add(d)
+            if cand.resolve() not in seen:
+                seen.add(cand.resolve())
+                queue.append(cand if cand.parent != dest_dir else dest_dir / d)
+        else:
+            missing.add(d)
+print(f"KTextEditor/Kate transitive libs copied into LIBS_DIR ({len(copied)}): {', '.join(sorted(copied))}")
+if missing:
+    print(f"WARNING: KTextEditor unresolved DT_NEEDED candidate libs: {', '.join(sorted(missing))}")
+PY
+fi
+
 # Bundle KDE QML modules
 if has_feature kf6_extra; then
     mkdir -p "$PKG_DIR/assets/qml/org/kde"
@@ -683,6 +795,9 @@ strip_so_dir() {
     before="$(du -sm "$d" | awk '{print $1}')"
     for f in "$d"/*.so; do
         [[ -f "$f" ]] || continue
+        case "$(basename "$f")" in
+            libproot*.so|libxz.so) continue ;;
+        esac
         chmod u+w "$f" 2>/dev/null || true
         "$LLVM_STRIP" --strip-debug "$f" || true
     done
@@ -915,7 +1030,15 @@ SYS = {
 }
 present = {f.name for f in libdir.glob("*.so")}
 missing = {}
+PROOT_RUNTIME_SO = {
+    "libproot.so", "libproot_loader.so", "libproot_talloc.so",
+    "libproot_shmem.so", "libproot_lzma.so", "libxz.so",
+}
+verified_count = 0
 for so in sorted(libdir.glob("*.so")):
+    if so.name in PROOT_RUNTIME_SO:
+        continue
+    verified_count += 1
     try:
         out = subprocess.check_output([readelf, "-d", str(so)], text=True, stderr=subprocess.DEVNULL)
     except Exception:
@@ -928,7 +1051,7 @@ if missing:
     for dep, refs in sorted(missing.items()):
         print(f"  {dep} <- {', '.join(refs[:5])}", file=sys.stderr)
     raise SystemExit(1)
-print(f"PASS: 100% DT_NEEDED closure verified across {len(present)} bundled {libdir.name} .so files!")
+print(f"PASS: 100% DT_NEEDED closure verified across {verified_count} bundled {libdir.name} .so files (Termux PRoot runtime executables resolved via files/proot/lib)!")
 PY
 APK_BYTES="$(stat -c%s "$SIGNED")"
 echo "SUCCESS: $SIGNED ($(du -h "$SIGNED" | cut -f1), ${APK_BYTES} bytes, sha256=$(sha256sum "$SIGNED" | awk '{print $1}'))"
