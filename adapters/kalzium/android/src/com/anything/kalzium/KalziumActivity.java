@@ -1,0 +1,429 @@
+package com.anything.kalzium;
+
+import android.app.Activity;
+import android.content.SharedPreferences;
+import android.content.res.AssetManager;
+import android.content.res.Configuration;
+import android.os.Build;
+import android.os.Bundle;
+import android.system.Os;
+import android.util.Log;
+import android.view.HapticFeedbackConstants;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
+
+import com.anything.common.StoragePermissionHelper;
+
+import org.qtproject.qt.android.bindings.QtActivity;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+
+/**
+ * Qt6 Activity host for KDE Kalzium Android.
+ * Configures writable POSIX XDG/HOME/TMPDIR env vars before native libraries load, extracts
+ * Breeze Dark icons (.rcc), Kalzium libkdeedu data and Kalzium HTML/icon data on first
+ * launch/upgrade, wires OnBackInvokedCallback -> JNI nativeHandleBack, and manages sticky
+ * immersive mode (configurable via Android Settings dialog).
+ */
+public class KalziumActivity extends QtActivity {
+    private static final String TAG = "KalziumAndroid";
+    private static final String PREFS_ASSETS = "kalzium_assets";
+    private static final String PREFS_SETTINGS = "kalzium_android_settings";
+    private static final String KEY_ASSETS_VERSION = "extracted_version_v1";
+    private static final String KEY_IMMERSIVE = "immersive_mode";
+    private static final String KEY_LONG_PRESS_MS = "long_press_ms";
+
+    public static final int DEFAULT_LONG_PRESS_MS = 500;
+    public static final int MIN_LONG_PRESS_MS = 135;
+    public static final int MAX_LONG_PRESS_MS = 4000;
+    private static final String[][] ASSET_MAPPINGS = {
+            {"icons", "icons"},
+            {"share/icons", "icons"},
+            {"share/kalzium/data", "data"},
+            {"share/libkdeedu/data", "libkdeedu/data"}
+    };
+
+    private static native boolean nativeHandleBack();
+
+    private static volatile KalziumActivity sInstance;
+    private static volatile boolean sImmersiveMode = true;
+    private static volatile int sLongPressMs = DEFAULT_LONG_PRESS_MS;
+    private boolean mInApplyImmersive = false;
+    private long mLastSyncImmersiveMs = 0L;
+    private final Runnable mImmersiveReapplyTask = () -> {
+        if (sImmersiveMode) {
+            applyImmersiveMode();
+        }
+    };
+
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        sInstance = this;
+        loadAndroidSettings();
+        try {
+            extractAssetsIfNeeded();
+            configureEnvironment();
+        } catch (Throwable t) {
+            Log.e(TAG, "Pre-init failed", t);
+        }
+
+        super.onCreate(savedInstanceState);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            getWindow().setDecorFitsSystemWindows(!sImmersiveMode);
+            getWindow().getDecorView().setOnApplyWindowInsetsListener((v, insets) -> {
+                if (sImmersiveMode && !mInApplyImmersive
+                        && (insets.isVisible(WindowInsets.Type.statusBars())
+                            || insets.isVisible(WindowInsets.Type.navigationBars())
+                            || insets.isVisible(WindowInsets.Type.captionBar()))) {
+                    long now = android.os.SystemClock.uptimeMillis();
+                    if (now - mLastSyncImmersiveMs >= 25L) {
+                        mLastSyncImmersiveMs = now;
+                        applyImmersiveMode();
+                    }
+                    v.removeCallbacks(mImmersiveReapplyTask);
+                    v.post(mImmersiveReapplyTask);
+                }
+                return v.onApplyWindowInsets(insets);
+            });
+        }
+        applyImmersiveMode();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                    () -> {
+                        boolean handled = false;
+                        try {
+                            handled = nativeHandleBack();
+                        } catch (Throwable ignored) {
+                        }
+                        if (!handled) {
+                            moveTaskToBack(true);
+                        }
+                    });
+        }
+        getWindow().getDecorView().postDelayed(() -> {
+            if (sImmersiveMode) applyImmersiveMode();
+        }, 800);
+        getWindow().getDecorView().postDelayed(() -> {
+            if (sImmersiveMode) applyImmersiveMode();
+        }, 2500);
+
+        StoragePermissionHelper.onActivityCreated(this);
+    }
+
+    @Override
+    protected void onDestroy() {
+        StoragePermissionHelper.onActivityDestroyed(this);
+        if (sInstance == this) {
+            sInstance = null;
+        }
+        super.onDestroy();
+    }
+
+    private void loadAndroidSettings() {
+        SharedPreferences prefs = getSharedPreferences(PREFS_SETTINGS, MODE_PRIVATE);
+        sImmersiveMode = prefs.getBoolean(KEY_IMMERSIVE, true);
+        int stored = prefs.getInt(KEY_LONG_PRESS_MS, DEFAULT_LONG_PRESS_MS);
+        sLongPressMs = clampLongPress(stored);
+        File lpFile = new File(getFilesDir(), "long_press_ms.txt");
+        if (lpFile.isFile()) {
+            try (InputStream in = new FileInputStream(lpFile)) {
+                byte[] buf = new byte[32];
+                int n = in.read(buf);
+                if (n > 0) {
+                    int fileVal = Integer.parseInt(new String(buf, 0, n, "UTF-8").trim());
+                    sLongPressMs = clampLongPress(fileVal);
+                }
+            } catch (Throwable ignored) {
+            }
+        } else {
+            writeLongPressFile(sLongPressMs);
+        }
+        Log.i(TAG, "Loaded Android settings: immersive=" + sImmersiveMode + " longPressMs=" + sLongPressMs);
+    }
+
+    private static int clampLongPress(int ms) {
+        return Math.max(MIN_LONG_PRESS_MS, Math.min(MAX_LONG_PRESS_MS, ms));
+    }
+
+    private void writeLongPressFile(int ms) {
+        File lpFile = new File(getFilesDir(), "long_press_ms.txt");
+        try (FileOutputStream out = new FileOutputStream(lpFile)) {
+            out.write(String.valueOf(ms).getBytes("UTF-8"));
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public static boolean isImmersiveEnabled() {
+        return sImmersiveMode;
+    }
+
+    public static void setImmersiveEnabled(final boolean enabled) {
+        sImmersiveMode = enabled;
+        final KalziumActivity act = sInstance;
+        if (act == null) {
+            return;
+        }
+        act.getSharedPreferences(PREFS_SETTINGS, MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_IMMERSIVE, enabled)
+                .apply();
+        act.runOnUiThread(() -> {
+            Log.i(TAG, "Applying immersive mode=" + enabled);
+            act.applyImmersiveMode();
+        });
+    }
+
+    public static int getLongPressMs() {
+        return sLongPressMs;
+    }
+
+    public static void setLongPressMs(int ms) {
+        int clamped = clampLongPress(ms);
+        sLongPressMs = clamped;
+        final KalziumActivity act = sInstance;
+        if (act == null) {
+            return;
+        }
+        act.getSharedPreferences(PREFS_SETTINGS, MODE_PRIVATE)
+                .edit()
+                .putInt(KEY_LONG_PRESS_MS, clamped)
+                .apply();
+        act.writeLongPressFile(clamped);
+        Log.i(TAG, "Updated long-press right-click delay=" + clamped + "ms");
+    }
+
+    public static void reapplyImmersiveMode() {
+        final KalziumActivity act = sInstance;
+        if (act == null || !sImmersiveMode) {
+            return;
+        }
+        act.runOnUiThread(() -> {
+            if (!sImmersiveMode) return;
+            act.applyImmersiveMode();
+            act.getWindow().getDecorView().postDelayed(() -> {
+                if (sImmersiveMode) act.applyImmersiveMode();
+            }, 80);
+            act.getWindow().getDecorView().postDelayed(() -> {
+                if (sImmersiveMode) act.applyImmersiveMode();
+            }, 250);
+        });
+    }
+
+    public static void performLongPressHaptic() {
+        final KalziumActivity act = sInstance;
+        if (act == null) {
+            return;
+        }
+        act.runOnUiThread(() -> {
+            try {
+                act.getWindow().getDecorView().performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            } catch (Throwable ignored) {
+            }
+        });
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event != null) {
+            int meta = event.getMetaState();
+            int norm = meta;
+            if ((meta & (KeyEvent.META_CTRL_LEFT_ON | KeyEvent.META_CTRL_RIGHT_ON)) != 0) {
+                norm |= KeyEvent.META_CTRL_ON;
+            }
+            if ((meta & (KeyEvent.META_SHIFT_LEFT_ON | KeyEvent.META_SHIFT_RIGHT_ON)) != 0) {
+                norm |= KeyEvent.META_SHIFT_ON;
+            }
+            if ((meta & (KeyEvent.META_ALT_LEFT_ON | KeyEvent.META_ALT_RIGHT_ON)) != 0) {
+                norm |= KeyEvent.META_ALT_ON;
+            }
+            if (norm != meta) {
+                event = new KeyEvent(
+                        event.getDownTime(),
+                        event.getEventTime(),
+                        event.getAction(),
+                        event.getKeyCode(),
+                        event.getRepeatCount(),
+                        norm,
+                        event.getDeviceId(),
+                        event.getScanCode(),
+                        event.getFlags(),
+                        event.getSource());
+            }
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        applyImmersiveMode();
+        getWindow().getDecorView().postDelayed(this::applyImmersiveMode, 300);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        applyImmersiveMode();
+        getWindow().getDecorView().postDelayed(this::applyImmersiveMode, 500);
+        StoragePermissionHelper.onActivityResumed(this);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            applyImmersiveMode();
+            getWindow().getDecorView().postDelayed(this::applyImmersiveMode, 300);
+        }
+    }
+
+
+    private void configureEnvironment() throws Exception {
+        File filesDir = getFilesDir();
+        File cacheDir = getCacheDir();
+        String nativeLibDir = getApplicationInfo().nativeLibraryDir;
+        File shareDir = new File(filesDir, "share");
+        File configDir = new File(filesDir, "config");
+        shareDir.mkdirs();
+        configDir.mkdirs();
+        new File(filesDir, "icons").mkdirs();
+        new File(filesDir, "imports").mkdirs();
+
+        Os.setenv("HOME", filesDir.getAbsolutePath(), true);
+        Os.setenv("TMPDIR", cacheDir.getAbsolutePath(), true);
+        Os.setenv("XDG_DATA_HOME", shareDir.getAbsolutePath(), true);
+        Os.setenv("XDG_CONFIG_HOME", configDir.getAbsolutePath(), true);
+        Os.setenv("XDG_CACHE_HOME", cacheDir.getAbsolutePath(), true);
+        Os.setenv("XDG_DATA_DIRS", shareDir.getAbsolutePath(), true);
+        Os.setenv("LD_LIBRARY_PATH", "/system/lib64:" + nativeLibDir, true);
+        Os.setenv("QT_ANDROID_DISABLE_ACCESSIBILITY", "1", true);
+        Log.i(TAG, "Configured Kalzium env HOME=" + filesDir + " nativeLibDir=" + nativeLibDir);
+    }
+
+    private void extractAssetsIfNeeded() {
+        String versionTag = getPackageVersionTag();
+        SharedPreferences prefs = getSharedPreferences(PREFS_ASSETS, MODE_PRIVATE);
+        File rccFile = new File(getFilesDir(), "icons/breeze/breeze-icons-dark.rcc");
+        File elementsFile = new File(getFilesDir(), "libkdeedu/data/elements.xml");
+        if (versionTag.equals(prefs.getString(KEY_ASSETS_VERSION, "")) && rccFile.isFile() && elementsFile.isFile()) {
+            return;
+        }
+        AssetManager assets = getAssets();
+        for (String[] mapping : ASSET_MAPPINGS) {
+            try {
+                copyAssetTree(assets, mapping[0], new File(getFilesDir(), mapping[1]));
+            } catch (IOException e) {
+                Log.w(TAG, "Asset root missing or skipped: " + mapping[0] + " (" + e.getMessage() + ")");
+            }
+        }
+        prefs.edit().putString(KEY_ASSETS_VERSION, versionTag).apply();
+        Log.i(TAG, "Extracted Kalzium assets for version " + versionTag);
+    }
+
+    private void copyAssetTree(AssetManager assets, String assetPath, File outFile) throws IOException {
+        String[] children = assets.list(assetPath);
+        if (children != null && children.length > 0) {
+            if (!outFile.isDirectory() && !outFile.mkdirs()) {
+                throw new IOException("Cannot create directory " + outFile);
+            }
+            for (String child : children) {
+                copyAssetTree(assets, assetPath + "/" + child, new File(outFile, child));
+            }
+            return;
+        }
+        File parent = outFile.getParentFile();
+        if (parent != null && !parent.isDirectory()) {
+            parent.mkdirs();
+        }
+        try (InputStream in = assets.open(assetPath);
+             OutputStream out = new FileOutputStream(outFile)) {
+            byte[] buf = new byte[64 * 1024];
+            int n;
+            while ((n = in.read(buf)) != -1) {
+                out.write(buf, 0, n);
+            }
+        }
+    }
+
+    private String getPackageVersionTag() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName + "_" +
+                    getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode();
+        } catch (Throwable ignored) {
+            return "1";
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void applyImmersiveMode() {
+        if (mInApplyImmersive) {
+            return;
+        }
+        mInApplyImmersive = true;
+        try {
+            if (sImmersiveMode) {
+                getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    WindowManager.LayoutParams lp = getWindow().getAttributes();
+                    lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                    getWindow().setAttributes(lp);
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    getWindow().setDecorFitsSystemWindows(false);
+                    WindowInsetsController ctrl = getWindow().getInsetsController();
+                    if (ctrl != null) {
+                        ctrl.hide(WindowInsets.Type.systemBars());
+                        ctrl.setSystemBarsBehavior(
+                                WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                    }
+                } else {
+                    getWindow().getDecorView().setSystemUiVisibility(
+                            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                                    | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                                    | View.SYSTEM_UI_FLAG_FULLSCREEN);
+                }
+                try {
+                    Class<?> rootCls = Class.forName("org.qtproject.qt.android.QtRootLayout");
+                    Object root = rootCls.getDeclaredMethod("findIn", Activity.class)
+                            .invoke(null, this);
+                    if (root != null) {
+                        rootCls.getDeclaredMethod("setContentInsetEnabled", boolean.class)
+                                .invoke(root, Boolean.FALSE);
+                    }
+                } catch (Throwable ignored) {
+                }
+            } else {
+                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    WindowManager.LayoutParams lp = getWindow().getAttributes();
+                    lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
+                    getWindow().setAttributes(lp);
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    getWindow().setDecorFitsSystemWindows(true);
+                    WindowInsetsController ctrl = getWindow().getInsetsController();
+                    if (ctrl != null) {
+                        ctrl.show(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+                    }
+                } else {
+                    getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+                }
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            mInApplyImmersive = false;
+        }
+    }
+}

@@ -44,6 +44,8 @@ PKGS=(
     knewstuff
     purpose
     kio
+    kplotting
+    kunitconversion
 )
 
 mkdir -p "$PREFIX" "$WORK" "$PREFIX/.stamps"
@@ -137,6 +139,9 @@ PY
                 -DCMAKE_DISABLE_FIND_PACKAGE_KF6KDED=ON
                 -DCMAKE_DISABLE_FIND_PACKAGE_ACL=ON
             )
+            ;;
+        kplotting|kunitconversion)
+            EXTRA_FLAGS+=(-DCMAKE_DISABLE_FIND_PACKAGE_KF6DocTools=ON)
             ;;
     esac
 

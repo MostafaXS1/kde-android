@@ -832,6 +832,20 @@ if has_feature poppler; then
     fi
 fi
 
+# Bundle Kalzium support libraries and assets
+if has_feature kalzium; then
+    echo "=== Bundling Kalzium libscience & KF6 Plotting/UnitConversion ==="
+    while IFS= read -r -d '' f; do
+        cp -f "$f" "$LIBS_DIR/"
+    done < <(find "$APP_INSTALL/lib" -maxdepth 2 -type f -name '*.so' -print0 2>/dev/null)
+    for pat in 'libKF6Plotting*.so' 'libKF6UnitConversion*.so'; do
+        while IFS= read -r -d '' f; do
+            cp -f "$f" "$LIBS_DIR/"
+        done < <(find "$KF6_EXTRA_PREFIX/lib" -maxdepth 1 -type f -name "$pat" -print0 2>/dev/null)
+    done
+    echo "Kalzium bundled libs: $(find "$LIBS_DIR" -maxdepth 1 \( -name 'libscience*.so' -o -name 'libKF6Plotting*.so' -o -name 'libKF6UnitConversion*.so' \) -printf '%f ' 2>/dev/null)"
+fi
+
 # Bundle KDE QML modules before transitive DT_NEEDED closure passes so QML
 # plugin libraries are scanned for all dependent KF6/Qt6 runtime libs.
 if has_feature kf6_extra && [[ "$BUNDLE_KDE_QML" == "1" ]]; then

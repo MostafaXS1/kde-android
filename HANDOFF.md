@@ -21,3 +21,6 @@ All device-side verification/cleanup below is queued; offline/CI work continues 
 - Verify runtime guards reject wrong-extension explicit `am start -a VIEW -d file:///...wrong.ext` with `Log.w` + Toast and zero crash, while valid filetypes still open.
 - Verify Open dialogs default to `/storage/emulated/0` and own-type file filters (`All files (*)` secondary/last only).
 - Verify top bar (`QMenuBar` + `QToolBar` + Android Settings button), All Files Access prompt/toggle, zero crashes/ANRs, then clean `/data/local/tmp` and restore device settings.
+
+## ADB_PENDING_T006
+- Install rebuilt `kalzium-arm64-v8a.apk` when user re-allows ADB; verify cold launch, full desktop `QMenuBar`/`QToolBar` + `Android` Settings button, periodic table rendering with bundled element data, element details dialog, isotope table, calculators, plot data, glossary, R/S phrases, tables, export dialog default `/storage/emulated/0` + image filter, disabled Molecular Editor/Convert actions hidden, All Files Access flow, rotation/back button, zero FATAL/crash, and cleanup (`/data/local/tmp` APK + restore `stay_on_while_plugged_in=0`/rotation). Zero `/sdcard` writes.
