@@ -1232,10 +1232,9 @@ def patch_data_paths(root: Path) -> None:
 def patch_import_export_dialog(root: Path) -> None:
     path = root / "src/gui/widgets/dialogs/import_export_dialog.hpp"
     text = path.read_text(encoding="utf-8")
-    if "GLAXNIMATE_ANDROID_FILEDIALOG" in text:
-        print("glaxnimate import_export_dialog.hpp: already patched")
-        return
-    anchor = """#ifdef Q_OS_ANDROID
+    changed = False
+    if "GLAXNIMATE_ANDROID_FILEDIALOG" not in text:
+        anchor = """#ifdef Q_OS_ANDROID
         dialog.setWindowFlags(Qt::Window);
         dialog.setOption(QFileDialog::DontUseNativeDialog, false);
         dialog.setFixedSize(dialog.parentWidget()->size());
@@ -1243,20 +1242,72 @@ def patch_import_export_dialog(root: Path) -> None:
 #else
         dialog.setOption(QFileDialog::DontUseNativeDialog, !GlaxnimateSettings::use_native_io_dialog());
 #endif"""
-    if anchor not in text:
-        raise SystemExit("ERROR: import_export_dialog.hpp Android dialog anchor not found")
-    text = text.replace(
-        anchor,
-        """#ifdef Q_OS_ANDROID
+        if anchor not in text:
+            raise SystemExit("ERROR: import_export_dialog.hpp Android dialog anchor not found")
+        text = text.replace(
+            anchor,
+            """#ifdef Q_OS_ANDROID
         // GLAXNIMATE_ANDROID_FILEDIALOG: in-process Qt dialog inside PlasmaPopupWM with POSIX paths
         dialog.setOption(QFileDialog::DontUseNativeDialog, true);
 #else
         dialog.setOption(QFileDialog::DontUseNativeDialog, !GlaxnimateSettings::use_native_io_dialog());
 #endif""",
-        1,
-    )
-    path.write_text(text, encoding="utf-8")
-    print("glaxnimate import_export_dialog.hpp: in-process Qt file dialog patched")
+            1,
+        )
+        changed = True
+
+    if "GLAXNIMATE_ANDROID_FILEDIALOG_FILTERS" not in text:
+        filter_anchor = """        if ( add_all )
+        {
+            all.resize(all.size() - 1);
+            QString all_filter = i18n("All files (%1)", all);
+            filters << all_filter;
+            dialog.setNameFilters(filters);
+            dialog.selectNameFilter(all_filter);
+        }
+        else if ( selected )
+        {
+            dialog.selectNameFilter(selected->name_filter(direction));
+        }"""
+        if filter_anchor not in text:
+            raise SystemExit("ERROR: import_export_dialog.hpp filter anchor not found")
+        text = text.replace(
+            filter_anchor,
+            """        if ( add_all )
+        {
+            all.resize(all.size() - 1);
+            QString all_filter = i18n("All files (%1)", all);
+            filters << all_filter;
+            dialog.setNameFilters(filters);
+#ifdef Q_OS_ANDROID
+            // GLAXNIMATE_ANDROID_FILEDIALOG_FILTERS: default to Glaxnimate formats; All files stays secondary
+            if ( selected )
+                dialog.selectNameFilter(selected->name_filter(direction));
+            else if ( !filters.isEmpty() )
+                dialog.selectNameFilter(filters.first());
+#else
+            dialog.selectNameFilter(all_filter);
+#endif
+        }
+        else if ( selected )
+        {
+            dialog.selectNameFilter(selected->name_filter(direction));
+        }
+#ifdef Q_OS_ANDROID
+        else if ( !filters.isEmpty() )
+        {
+            dialog.selectNameFilter(filters.first());
+        }
+#endif""",
+            1,
+        )
+        changed = True
+
+    if changed:
+        path.write_text(text, encoding="utf-8")
+        print("glaxnimate import_export_dialog.hpp: in-process Qt file dialog + default format filter patched")
+    else:
+        print("glaxnimate import_export_dialog.hpp: already patched")
 
 
 def patch_gw_impl_ui(root: Path) -> None:

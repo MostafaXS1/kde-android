@@ -52,13 +52,25 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
+                <data android:mimeType="image/svg+xml" />
+                <data android:mimeType="image/svg+xml-compressed" />
+                <data android:mimeType="application/x-lottie" />
+                <data android:mimeType="application/x-glaxnimate" />
+                <data android:mimeType="application/json" />
+            </intent-filter>
+
+            <intent-filter android:label="Glaxnimate Animation File" android:priority="1">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="file" />
-                <data android:scheme="content" />
-                <data android:mimeType="*/*" />
-                <data android:pathPattern=".*\\.rawr" />
-                <data android:pathPattern=".*\\.svg" />
-                <data android:pathPattern=".*\\.json" />
-                <data android:pathPattern=".*\\.tgs" />
+                <data android:host="*" />
+                <data android:pathPattern=".*\.rawr" />
+                <data android:pathPattern=".*\.svg" />
+                <data android:pathPattern=".*\.svgz" />
+                <data android:pathPattern=".*\.tgs" />
+                <data android:pathPattern=".*\.lottie" />
+                <data android:pathPattern=".*\.json" />
             </intent-filter>
 
             <meta-data

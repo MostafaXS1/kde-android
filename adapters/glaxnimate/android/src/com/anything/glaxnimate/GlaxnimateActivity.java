@@ -4,10 +4,13 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.AssetManager;
 import android.content.res.Configuration;
+import android.database.Cursor;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.OpenableColumns;
 import android.system.Os;
 import android.util.Log;
 import android.view.HapticFeedbackConstants;
@@ -16,6 +19,7 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.widget.Toast;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -23,6 +27,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.Locale;
 
 import com.anything.common.StoragePermissionHelper;
 
@@ -51,6 +56,16 @@ public class GlaxnimateActivity extends QtActivity {
             "share/glaxnimate/glaxnimate/templates",
             "share/glaxnimate/glaxnimate/plugins",
             "share/glaxnimate/glaxnimate/emoji/sets.json"
+    };
+    private static final String[] ALLOWED_EXTENSIONS = {
+            ".rawr", ".svg", ".svgz", ".tgs", ".lottie", ".json"
+    };
+    private static final String[] ALLOWED_MIME_TYPES = {
+            "image/svg+xml",
+            "image/svg+xml-compressed",
+            "application/x-lottie",
+            "application/x-glaxnimate",
+            "application/json"
     };
 
     private static native boolean nativeHandleBack();
@@ -304,9 +319,119 @@ public class GlaxnimateActivity extends QtActivity {
     }
 
     private void handleViewIntent(Intent intent) {
-        if (intent != null && Intent.ACTION_VIEW.equals(intent.getAction()) && intent.getData() != null) {
-            deliverUri(intent.getData().toString());
+        if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction())) {
+            return;
         }
+        final Uri data = intent.getData();
+        if (data == null) {
+            return;
+        }
+        final String mimeType = intent.getType();
+        if (!isSupportedGlaxnimateUri(data, mimeType)) {
+            final String message = "Unsupported file type for Glaxnimate";
+            Log.w(TAG, message + ": uri=" + data + " mime=" + mimeType);
+            Toast.makeText(getApplicationContext(), message, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        deliverUri(data.toString());
+    }
+
+    private static boolean hasAllowedExtension(String value) {
+        if (value == null) {
+            return false;
+        }
+        String lowered = value.toLowerCase(Locale.US);
+        final int query = lowered.indexOf('?');
+        if (query >= 0) {
+            lowered = lowered.substring(0, query);
+        }
+        final int fragment = lowered.indexOf('#');
+        if (fragment >= 0) {
+            lowered = lowered.substring(0, fragment);
+        }
+        for (String ext : ALLOWED_EXTENSIONS) {
+            if (lowered.endsWith(ext)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasExplicitExtension(String value) {
+        if (value == null) {
+            return false;
+        }
+        String lowered = value.toLowerCase(Locale.US);
+        final int query = lowered.indexOf('?');
+        if (query >= 0) {
+            lowered = lowered.substring(0, query);
+        }
+        final int fragment = lowered.indexOf('#');
+        if (fragment >= 0) {
+            lowered = lowered.substring(0, fragment);
+        }
+        final int slash = lowered.lastIndexOf('/');
+        final String name = slash >= 0 ? lowered.substring(slash + 1) : lowered;
+        final int dot = name.lastIndexOf('.');
+        return dot > 0 && dot < name.length() - 1;
+    }
+
+    private static boolean isAllowedGlaxnimateMime(String mimeType) {
+        if (mimeType == null) {
+            return false;
+        }
+        String normalized = mimeType.trim().toLowerCase(Locale.US);
+        final int semi = normalized.indexOf(';');
+        if (semi >= 0) {
+            normalized = normalized.substring(0, semi).trim();
+        }
+        for (String allowed : ALLOWED_MIME_TYPES) {
+            if (normalized.equals(allowed)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private String resolveDisplayName(Uri uri) {
+        if (uri == null || !"content".equalsIgnoreCase(uri.getScheme())) {
+            return null;
+        }
+        try (Cursor cursor = getContentResolver().query(
+                uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                final int index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (index >= 0) {
+                    return cursor.getString(index);
+                }
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "Unable to query display name for " + uri, t);
+        }
+        return null;
+    }
+
+    private boolean isSupportedGlaxnimateUri(Uri uri, String mimeType) {
+        if (uri == null) {
+            return false;
+        }
+        final String path = uri.getPath();
+        final String lastSegment = uri.getLastPathSegment();
+        final String displayName = resolveDisplayName(uri);
+        // If the URI/display name carries an explicit extension, that extension is authoritative.
+        if (hasExplicitExtension(displayName)) {
+            return hasAllowedExtension(displayName);
+        }
+        if (hasExplicitExtension(lastSegment)) {
+            return hasAllowedExtension(lastSegment);
+        }
+        if (hasExplicitExtension(path)) {
+            return hasAllowedExtension(path);
+        }
+        if (hasAllowedExtension(displayName) || hasAllowedExtension(lastSegment) || hasAllowedExtension(path)) {
+            return true;
+        }
+        return isAllowedGlaxnimateMime(mimeType);
     }
 
     private void deliverUri(final String uri) {
