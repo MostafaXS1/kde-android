@@ -33,6 +33,7 @@ MAIN_TARGET="${MAIN_TARGET:-$APP_NAME}"
 BUILD_TARGETS="${BUILD_TARGETS:-$MAIN_TARGET}"
 KEYSTORE_ENV_PREFIX="${KEYSTORE_ENV_PREFIX:-$(echo "$APP_NAME" | tr '[:lower:]-' '[:upper:]_')}"
 QT_FEATURES="${QT_FEATURES:-breeze_icons breeze_style kddw kf6_extra}"
+BUNDLE_KDE_QML="${BUNDLE_KDE_QML:-1}"
 ACTIVITY_CLASS="${ACTIVITY_CLASS:-}"
 if [[ -z "$ACTIVITY_CLASS" ]]; then
     ACTIVITY_CLASS="$(python3 -c 'import sys; s=sys.argv[1]; print(s[:1].upper() + s[1:] + "Activity")' "$APP_NAME")"
@@ -766,7 +767,7 @@ fi
 
 # Bundle KDE QML modules before transitive DT_NEEDED closure passes so QML
 # plugin libraries are scanned for all dependent KF6/Qt6 runtime libs.
-if has_feature kf6_extra; then
+if has_feature kf6_extra && [[ "$BUNDLE_KDE_QML" == "1" ]]; then
     mkdir -p "$PKG_DIR/assets/qml/org/kde"
     for qroot in "$CRAFT_ROOT/qml/org/kde" "$KF6_EXTRA_PREFIX/qml/org/kde" "$CRAFT_ROOT/lib/qml/org/kde" "$KF6_EXTRA_PREFIX/lib/qml/org/kde"; do
         [[ -d "$qroot" ]] && cp -a "$qroot/." "$PKG_DIR/assets/qml/org/kde/"
@@ -942,7 +943,7 @@ if [[ ! -d "$ANDROID_BUILD_DIR" ]]; then
 fi
 echo "Deployment JSON: $DEPLOY_JSON"
 echo "Android build dir: $ANDROID_BUILD_DIR"
-if has_feature kf6_extra && [[ -f "$DEPLOY_JSON" ]]; then
+if has_feature kf6_extra && [[ "$BUNDLE_KDE_QML" == "1" ]] && [[ -f "$DEPLOY_JSON" ]]; then
     python3 - "$DEPLOY_JSON" "$CRAFT_ROOT/qml" "$KF6_EXTRA_PREFIX/qml" "$CRAFT_ROOT/lib/qml" "$KF6_EXTRA_PREFIX/lib/qml" <<'PY'
 from pathlib import Path
 import json, sys
