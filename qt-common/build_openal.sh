@@ -59,8 +59,13 @@ t = re.sub(r"^\s*VERSION \$\{OpenAL_VERSION\}\s*\n", "", t, count=1, flags=re.M)
 t = re.sub(r"^\s*SOVERSION \$\{OpenAL_VERSION_MAJOR\}\s*\n", "", t, count=1, flags=re.M)
 if re.search(r"^\s*VERSION \$\{OpenAL_VERSION\}\s*$", t, re.M) or re.search(r"^\s*SOVERSION \$\{OpenAL_VERSION_MAJOR\}\s*$", t, re.M):
     raise SystemExit("ERROR: Failed to strip OpenAL Soft VERSION/SOVERSION properties")
+old_dep = "add_dependencies(${IMPL_TARGET} ${HRTF_DATA_TARGETS})"
+new_dep = "if(HRTF_DATA_TARGETS)\n    add_dependencies(${IMPL_TARGET} ${HRTF_DATA_TARGETS})\nendif()"
+if old_dep not in t:
+    raise SystemExit("ERROR: OpenAL Soft CMakeLists HRTF_DATA_TARGETS anchor not found")
+t = t.replace(old_dep, new_dep, 1)
 p.write_text(t, encoding="utf-8")
-print("OpenAL Soft CMakeLists.txt: removed VERSION/SOVERSION for unversioned Android SONAME")
+print("OpenAL Soft CMakeLists.txt: removed VERSION/SOVERSION + guarded empty HRTF_DATA_TARGETS")
 PY
 
 cmake -G Ninja -S "$SRC" -B "$BLD" \
