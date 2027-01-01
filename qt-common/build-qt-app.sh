@@ -716,6 +716,16 @@ if has_feature ktexteditor; then
     done
 fi
 
+# Bundle KDE QML modules before transitive DT_NEEDED closure passes so QML
+# plugin libraries are scanned for all dependent KF6/Qt6 runtime libs.
+if has_feature kf6_extra; then
+    mkdir -p "$PKG_DIR/assets/qml/org/kde"
+    for qroot in "$CRAFT_ROOT/qml/org/kde" "$KF6_EXTRA_PREFIX/qml/org/kde" "$CRAFT_ROOT/lib/qml/org/kde" "$KF6_EXTRA_PREFIX/lib/qml/org/kde"; do
+        [[ -d "$qroot" ]] && cp -a "$qroot/." "$PKG_DIR/assets/qml/org/kde/"
+    done
+    find "$PKG_DIR/assets/qml/org/kde" -name '*.so' -exec cp -f {} "$LIBS_DIR/" \; -delete 2>/dev/null || true
+fi
+
 echo "=== Collecting transitive runtime libs from CRAFT_ROOT ==="
 READELF="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
 RUNTIME_LIB_ROOTS=("$APP_INSTALL/bin" "$APP_INSTALL/lib" "$BREEZE_STYLE_PREFIX/plugins/styles")
@@ -824,7 +834,7 @@ while queue:
     except Exception:
         continue
     for d in deps:
-        if d in SYS_LIBS or d.startswith("libQt6"):
+        if d in SYS_LIBS:
             continue
         if d in provided and (dest_dir / d).exists():
             continue
@@ -843,15 +853,6 @@ print(f"KTextEditor/Kate transitive libs copied into LIBS_DIR ({len(copied)}): {
 if missing:
     print(f"WARNING: KTextEditor unresolved DT_NEEDED candidate libs: {', '.join(sorted(missing))}")
 PY
-fi
-
-# Bundle KDE QML modules
-if has_feature kf6_extra; then
-    mkdir -p "$PKG_DIR/assets/qml/org/kde"
-    for qroot in "$CRAFT_ROOT/qml/org/kde" "$KF6_EXTRA_PREFIX/qml/org/kde" "$CRAFT_ROOT/lib/qml/org/kde" "$KF6_EXTRA_PREFIX/lib/qml/org/kde"; do
-        [[ -d "$qroot" ]] && cp -a "$qroot/." "$PKG_DIR/assets/qml/org/kde/"
-    done
-    find "$PKG_DIR/assets/qml/org/kde" -name '*.so' -exec cp -f {} "$LIBS_DIR/" \; -delete 2>/dev/null || true
 fi
 
 # Strip DWARF debug info
