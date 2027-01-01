@@ -21,8 +21,8 @@ static KAboutData *newAndroidAboutData()
                                      i18n("Calligra Plan 4.x Android port"),
                                      QString(),
                                      QStringLiteral("https://www.calligra.org/plan/"));
-    aboutData->setProductName(QStringLiteral("@@APP_COMPONENT@@"));
-    aboutData->setOrganizationDomain(QStringLiteral("kde.org"));
+    aboutData->setProductName(QByteArrayLiteral("@@APP_COMPONENT@@"));
+    aboutData->setOrganizationDomain(QByteArrayLiteral("kde.org"));
     aboutData->setDesktopFileName(QStringLiteral("@@APP_DESKTOP@@"));
     return aboutData;
 }

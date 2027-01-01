@@ -10,6 +10,7 @@
 #
 # Usage: build_calligra_core.sh <prefix> <craft-root> <ecm-dir> <work-dir>
 set -Eeuo pipefail
+# CACHE_KEY_REV: 2 (Calligra core + Eigen/LaTeX Android build fixes)
 
 PREFIX="${1:?Usage: build_calligra_core.sh <prefix> <craft-root> <ecm-dir> <work-dir>}"
 CRAFT_ROOT="${2:?}"
