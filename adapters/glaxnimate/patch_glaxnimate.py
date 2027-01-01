@@ -300,11 +300,15 @@ endif()""",
 endif()"""
         if py_block_anchor not in text:
             raise SystemExit("ERROR: src/gui/CMakeLists.txt Python block anchor not found")
-        repl_py = """# GLAXNIMATE_ANDROID_SCRIPT_CONSOLE: desktop window constructs ScriptConsoleDock even
-# when Python scripting/QtUiTools is disabled; script_console.ui is already listed above.
-if ( GLAXNIMATE_PYTHON_ENABLED OR NOT MOBILE_UI )
+        repl_py = """# GLAXNIMATE_ANDROID_SCRIPT_CONSOLE: desktop window constructs ScriptConsoleDock and
+# SnippetsDock (SnippetListWidget) even when Python scripting/QtUiTools is disabled.
+if ( NOT MOBILE_UI )
     list(APPEND SOURCES
         widgets/docks/script_console.cpp
+        widgets/docks/snippet_list_widget.cpp
+    )
+    list(APPEND SOURCES_UIS
+        widgets/docks/snippet_list_widget.ui
     )
 endif()
 
@@ -312,15 +316,15 @@ if ( GLAXNIMATE_PYTHON_ENABLED )
     list(APPEND SOURCES
         gui_python/gui_python.cpp
         gui_python/python_engine.cpp
-        widgets/docks/snippet_list_widget.cpp
-    )
-
-    list(APPEND SOURCES_UIS
-        widgets/docks/snippet_list_widget.ui
     )
     if ( MOBILE_UI )
+        list(APPEND SOURCES
+            widgets/docks/script_console.cpp
+            widgets/docks/snippet_list_widget.cpp
+        )
         list(APPEND SOURCES_UIS
             widgets/docks/script_console.ui
+            widgets/docks/snippet_list_widget.ui
         )
     endif()
 endif()"""
