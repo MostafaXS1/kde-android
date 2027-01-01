@@ -680,7 +680,7 @@ if has_feature ktexteditor; then
     echo "=== Bundling KTextEditor, Kate plugins & syntax-highlighting assets ==="
     while IFS= read -r -d '' f; do
         cp -f "$f" "$LIBS_DIR/"
-    done < <(find "$APP_INSTALL" "$KTEXTEDITOR_PREFIX/lib" -maxdepth 5 -type f \( -name 'libkateprivate*.so' -o -name 'libplugins_kf6_ktexteditor_*.so' -o -name 'libKF6TextEditor_*.so' \) -print0 2>/dev/null)
+    done < <(find "$APP_INSTALL" "$KTEXTEDITOR_PREFIX/lib" -maxdepth 5 -type f \( -name 'libkateprivate*.so' -o -name 'libplugins_kf6_ktexteditor_*.so' -o -name 'libKF6TextEditor*.so' \) -print0 2>/dev/null)
     KTE_PLUGIN_CNT="$(find "$LIBS_DIR" -maxdepth 1 -name 'libplugins_kf6_ktexteditor_*.so' | wc -l)"
     echo "Bundled ktexteditor plugins in $LIBS_DIR: $KTE_PLUGIN_CNT"
     if [[ "$KTE_PLUGIN_CNT" -lt 1 ]]; then

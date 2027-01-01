@@ -17,8 +17,13 @@ source "$_SCRIPT_DIR/abi.sh"
 JOBS="$(nproc 2>/dev/null || echo 4)"
 
 STAMP="$PREFIX/.stamps/ktexteditor-${KF_TAG}-${ABI}-v1"
-if [[ -f "$STAMP" && -f "$PREFIX/lib/libKF6TextEditor_${ABI}.so" ]]; then
-    echo "KTextEditor ${KF_TAG} (${ABI}) already installed in $PREFIX"
+KTE_SO=""
+for cand in "$PREFIX/lib/libKF6TextEditor_${ABI}.so" "$PREFIX/lib/libKF6TextEditor.so"; do
+    if [[ -f "$cand" ]]; then KTE_SO="$cand"; break; fi
+done
+if [[ -n "$KTE_SO" && -f "$PREFIX/lib/cmake/KF6TextEditor/KF6TextEditorConfig.cmake" ]]; then
+    touch "$STAMP"
+    echo "KTextEditor ${KF_TAG} (${ABI}) already installed in $PREFIX ($KTE_SO)"
     exit 0
 fi
 
@@ -97,7 +102,15 @@ echo "=== Building KTextEditor ${KF_TAG} (${ABI}) ==="
 cmake --build "$BLD" --parallel "$JOBS"
 cmake --install "$BLD"
 
-test -f "$PREFIX/lib/libKF6TextEditor_${ABI}.so"
+KTE_SO=""
+for cand in "$PREFIX/lib/libKF6TextEditor_${ABI}.so" "$PREFIX/lib/libKF6TextEditor.so"; do
+    if [[ -f "$cand" ]]; then KTE_SO="$cand"; break; fi
+done
+if [[ -z "$KTE_SO" ]]; then
+    echo "ERROR: libKF6TextEditor*.so not found in $PREFIX/lib" >&2
+    ls -la "$PREFIX/lib" >&2 || true
+    exit 1
+fi
 test -f "$PREFIX/lib/cmake/KF6TextEditor/KF6TextEditorConfig.cmake"
 touch "$STAMP"
-echo "Installed KTextEditor ${KF_TAG} (${ABI}) into $PREFIX"
+echo "Installed KTextEditor ${KF_TAG} (${ABI}) into $PREFIX ($KTE_SO)"
