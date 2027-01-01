@@ -750,6 +750,27 @@ def patch_addons_cmake(root: Path) -> None:
             print(f"{rel}: guarded Qt6Test under BUILD_TESTING")
 
 
+def patch_nodiscard_order(root: Path) -> None:
+    """Move [[nodiscard]] before KATE_PRIVATE_EXPORT (Clang 21 rejects export before [[nodiscard]])."""
+    changed = 0
+    for base in (root / "apps" / "lib", root / "addons"):
+        if not base.is_dir():
+            continue
+        for path in list(base.rglob("*.h")) + list(base.rglob("*.cpp")):
+            try:
+                text = path.read_text(encoding="utf-8")
+            except Exception:
+                continue
+            if "KATE_PRIVATE_EXPORT [[nodiscard]]" in text:
+                new_text = text.replace("KATE_PRIVATE_EXPORT [[nodiscard]]", "[[nodiscard]] KATE_PRIVATE_EXPORT")
+                path.write_text(new_text, encoding="utf-8")
+                changed += 1
+    if changed:
+        print(f"kate headers: fixed [[nodiscard]] attribute order in {changed} file(s)")
+    else:
+        print("kate headers: [[nodiscard]] order already fixed")
+
+
 def main() -> None:
     if len(sys.argv) != 2:
         raise SystemExit(f"Usage: {sys.argv[0]} <kate-source-dir>")
@@ -765,6 +786,7 @@ def main() -> None:
     patch_kate_app_cmake(root)
     patch_kate_main(root)
     patch_addons_cmake(root)
+    patch_nodiscard_order(root)
     print("Kate Android patches applied successfully.")
 
 
