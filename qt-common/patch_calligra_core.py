@@ -709,12 +709,14 @@ add_library(komain SHARED ${komain_HEADERS_MOC}  ${komain_LIB_SRCS})
 #ifndef KO_ANDROID_HOOKS_H
 #define KO_ANDROID_HOOKS_H
 
+#include "komain_export.h"
+
 class QMainWindow;
 
 namespace KoAndroidHooks {
 using MainWindowHook = void (*)(QMainWindow *);
-void setMainWindowHook(MainWindowHook hook);
-void notifyMainWindowShown(QMainWindow *window);
+KOMAIN_EXPORT void setMainWindowHook(MainWindowHook hook);
+KOMAIN_EXPORT void notifyMainWindowShown(QMainWindow *window);
 }
 
 #endif
