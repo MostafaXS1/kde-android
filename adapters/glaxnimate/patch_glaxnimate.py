@@ -798,7 +798,23 @@ def patch_desktop_main(root: Path) -> None:
         print("glaxnimate src/gui/main.cpp: already patched")
         return
 
-    # Includes + plasma_android + intent handler on Android.
+    # Export main() for QtActivity's dlsym("main") on Android (project builds with -fvisibility=hidden).
+    main_anchor = "int main(int argc, char *argv[])\n"
+    if "GLAXNIMATE_ANDROID_EXPORT_MAIN" not in text:
+        if main_anchor not in text:
+            raise SystemExit("ERROR: src/gui/main.cpp main() anchor not found")
+        text = text.replace(
+            main_anchor,
+            """#ifdef Q_OS_ANDROID
+// GLAXNIMATE_ANDROID_EXPORT_MAIN: QtActivity loads executable entry point via dlsym("main")
+Q_DECL_EXPORT
+#endif
+int main(int argc, char *argv[])
+""",
+            1,
+        )
+
+    # Include + plasma_android + intent handler on Android.
     inc_anchor = """#include "widgets/dialogs/glaxnimate_window.hpp"
 #include "settings/icon_settings.hpp"
 
