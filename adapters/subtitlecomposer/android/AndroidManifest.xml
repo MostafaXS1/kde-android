@@ -80,52 +80,29 @@
                 <data android:mimeType="text/x-tmplayer" />
                 <data android:mimeType="text/x-tmplayer+" />
                 <data android:mimeType="application/x-vobsub" />
-                <data android:mimeType="video/*" />
-                <data android:mimeType="audio/*" />
             </intent-filter>
 
-            <!-- Open subtitle / media files by extension when Android MIME mapping is unknown -->
+            <!-- File-scheme-only extension fallback for subtitle files (no mimeType, no content scheme) -->
             <intent-filter android:label="Subtitle Composer (files)" android:priority="1">
                 <action android:name="android.intent.action.VIEW" />
                 <action android:name="android.intent.action.EDIT" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="file" />
-                <data android:scheme="content" />
-                <data android:mimeType="*/*" />
-                <data android:pathPattern=".*\\.srt" />
-                <data android:pathPattern=".*\\.ass" />
-                <data android:pathPattern=".*\\.ssa" />
-                <data android:pathPattern=".*\\.vtt" />
-                <data android:pathPattern=".*\\.sub" />
-                <data android:pathPattern=".*\\.idx" />
-                <data android:pathPattern=".*\\.sbv" />
-                <data android:pathPattern=".*\\.mpl" />
-                <data android:pathPattern=".*\\.mpl2" />
-                <data android:pathPattern=".*\\.mpsub" />
-                <data android:pathPattern=".*\\.smi" />
-                <data android:pathPattern=".*\\.sami" />
-                <data android:pathPattern=".*\\.lrc" />
-                <data android:pathPattern=".*\\.mp4" />
-                <data android:pathPattern=".*\\.mkv" />
-                <data android:pathPattern=".*\\.webm" />
-                <data android:pathPattern=".*\\.avi" />
-                <data android:pathPattern=".*\\.mov" />
-                <data android:pathPattern=".*\\.m4v" />
-                <data android:pathPattern=".*\\.mpg" />
-                <data android:pathPattern=".*\\.mpeg" />
-                <data android:pathPattern=".*\\.ts" />
-                <data android:pathPattern=".*\\.m2ts" />
-                <data android:pathPattern=".*\\.wmv" />
-                <data android:pathPattern=".*\\.flv" />
-                <data android:pathPattern=".*\\.ogv" />
-                <data android:pathPattern=".*\\.ogg" />
-                <data android:pathPattern=".*\\.mp3" />
-                <data android:pathPattern=".*\\.wav" />
-                <data android:pathPattern=".*\\.flac" />
-                <data android:pathPattern=".*\\.m4a" />
-                <data android:pathPattern=".*\\.aac" />
-                <data android:pathPattern=".*\\.opus" />
+                <data android:host="*" />
+                <data android:pathPattern=".*\.srt" />
+                <data android:pathPattern=".*\.ass" />
+                <data android:pathPattern=".*\.ssa" />
+                <data android:pathPattern=".*\.vtt" />
+                <data android:pathPattern=".*\.sub" />
+                <data android:pathPattern=".*\.idx" />
+                <data android:pathPattern=".*\.sbv" />
+                <data android:pathPattern=".*\.mpl" />
+                <data android:pathPattern=".*\.mpl2" />
+                <data android:pathPattern=".*\.mpsub" />
+                <data android:pathPattern=".*\.smi" />
+                <data android:pathPattern=".*\.sami" />
+                <data android:pathPattern=".*\.lrc" />
             </intent-filter>
 
             <meta-data

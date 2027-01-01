@@ -68,7 +68,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- Open & edit text/code files from file managers and other apps -->
+            <!-- Open & edit text/code files by MIME type from file managers and other apps -->
             <intent-filter android:label="Kate Text Editor" android:priority="1">
                 <action android:name="android.intent.action.VIEW" />
                 <action android:name="android.intent.action.EDIT" />
@@ -102,54 +102,54 @@
                 <data android:mimeType="application/x-patch" />
             </intent-filter>
 
-            <intent-filter android:label="Kate Text Editor (extensions)" android:priority="1">
+            <!-- File-scheme-only extension fallback for text/code files (no mimeType, no content scheme) -->
+            <intent-filter android:label="Kate Text Editor (files)" android:priority="1">
                 <action android:name="android.intent.action.VIEW" />
                 <action android:name="android.intent.action.EDIT" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="file" />
-                <data android:scheme="content" />
-                <data android:mimeType="*/*" />
-                <data android:pathPattern=".*\\.txt" />
-                <data android:pathPattern=".*\\.md" />
-                <data android:pathPattern=".*\\.log" />
-                <data android:pathPattern=".*\\.ini" />
-                <data android:pathPattern=".*\\.conf" />
-                <data android:pathPattern=".*\\.cfg" />
-                <data android:pathPattern=".*\\.json" />
-                <data android:pathPattern=".*\\.xml" />
-                <data android:pathPattern=".*\\.yaml" />
-                <data android:pathPattern=".*\\.yml" />
-                <data android:pathPattern=".*\\.toml" />
-                <data android:pathPattern=".*\\.js" />
-                <data android:pathPattern=".*\\.ts" />
-                <data android:pathPattern=".*\\.jsx" />
-                <data android:pathPattern=".*\\.tsx" />
-                <data android:pathPattern=".*\\.c" />
-                <data android:pathPattern=".*\\.h" />
-                <data android:pathPattern=".*\\.cpp" />
-                <data android:pathPattern=".*\\.cc" />
-                <data android:pathPattern=".*\\.hpp" />
-                <data android:pathPattern=".*\\.py" />
-                <data android:pathPattern=".*\\.sh" />
-                <data android:pathPattern=".*\\.bash" />
-                <data android:pathPattern=".*\\.zsh" />
-                <data android:pathPattern=".*\\.java" />
-                <data android:pathPattern=".*\\.kt" />
-                <data android:pathPattern=".*\\.rs" />
-                <data android:pathPattern=".*\\.go" />
-                <data android:pathPattern=".*\\.rb" />
-                <data android:pathPattern=".*\\.php" />
-                <data android:pathPattern=".*\\.css" />
-                <data android:pathPattern=".*\\.html" />
-                <data android:pathPattern=".*\\.htm" />
-                <data android:pathPattern=".*\\.sql" />
-                <data android:pathPattern=".*\\.cmake" />
-                <data android:pathPattern=".*\\.diff" />
-                <data android:pathPattern=".*\\.patch" />
-                <data android:pathPattern=".*\\.desktop" />
-                <data android:pathPattern=".*\\.rc" />
-                <data android:pathPattern=".*\\.pro" />
+                <data android:host="*" />
+                <data android:pathPattern=".*\.txt" />
+                <data android:pathPattern=".*\.md" />
+                <data android:pathPattern=".*\.log" />
+                <data android:pathPattern=".*\.ini" />
+                <data android:pathPattern=".*\.conf" />
+                <data android:pathPattern=".*\.cfg" />
+                <data android:pathPattern=".*\.json" />
+                <data android:pathPattern=".*\.xml" />
+                <data android:pathPattern=".*\.yaml" />
+                <data android:pathPattern=".*\.yml" />
+                <data android:pathPattern=".*\.toml" />
+                <data android:pathPattern=".*\.js" />
+                <data android:pathPattern=".*\.ts" />
+                <data android:pathPattern=".*\.jsx" />
+                <data android:pathPattern=".*\.tsx" />
+                <data android:pathPattern=".*\.c" />
+                <data android:pathPattern=".*\.h" />
+                <data android:pathPattern=".*\.cpp" />
+                <data android:pathPattern=".*\.cc" />
+                <data android:pathPattern=".*\.hpp" />
+                <data android:pathPattern=".*\.py" />
+                <data android:pathPattern=".*\.sh" />
+                <data android:pathPattern=".*\.bash" />
+                <data android:pathPattern=".*\.zsh" />
+                <data android:pathPattern=".*\.java" />
+                <data android:pathPattern=".*\.kt" />
+                <data android:pathPattern=".*\.rs" />
+                <data android:pathPattern=".*\.go" />
+                <data android:pathPattern=".*\.rb" />
+                <data android:pathPattern=".*\.php" />
+                <data android:pathPattern=".*\.css" />
+                <data android:pathPattern=".*\.html" />
+                <data android:pathPattern=".*\.htm" />
+                <data android:pathPattern=".*\.sql" />
+                <data android:pathPattern=".*\.cmake" />
+                <data android:pathPattern=".*\.diff" />
+                <data android:pathPattern=".*\.patch" />
+                <data android:pathPattern=".*\.desktop" />
+                <data android:pathPattern=".*\.rc" />
+                <data android:pathPattern=".*\.pro" />
             </intent-filter>
 
             <meta-data

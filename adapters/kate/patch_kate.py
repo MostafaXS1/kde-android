@@ -842,6 +842,47 @@ def patch_nodiscard_order(root: Path) -> None:
         print("kate headers: [[nodiscard]] order already fixed")
 
 
+def patch_kateviewmanager_cpp(root: Path) -> None:
+    path = root / "apps" / "lib" / "kateviewmanager.cpp"
+    text = path.read_text(encoding="utf-8")
+    if "KATE_ANDROID_OPEN_FILTER" in text:
+        print("kate apps/lib/kateviewmanager.cpp: already patched")
+        return
+
+    helper_anchor = "static constexpr qint64 FileSizeAboveToAskUserIfProceedWithOpen = 10L * 1024 * 1024; // 10MB should suffice"
+    helper_code = helper_anchor + """
+
+#ifdef Q_OS_ANDROID
+// KATE_ANDROID_OPEN_FILTER: default Open dialog to text/code filetypes; All files is secondary.
+static QString kateAndroidOpenFileFilter()
+{
+    return QStringLiteral(
+        "Text and code files (*.txt *.md *.log *.ini *.conf *.cfg *.json *.xml *.yaml *.yml *.toml "
+        "*.js *.ts *.jsx *.tsx *.c *.h *.cpp *.cc *.hpp *.py *.sh *.bash *.zsh *.java *.kt *.rs *.go "
+        "*.rb *.php *.css *.html *.htm *.sql *.cmake *.diff *.patch *.desktop *.rc *.pro);;All files (*)");
+}
+#endif"""
+    text = replace_once(text, helper_anchor, helper_code, "kateviewmanager.cpp Android open filter helper")
+
+    open_anchor = """    if (startUrl.isLocalFile()) {
+        urls = QFileDialog::getOpenFileUrls(m_mainWindow, i18n("Open File"), startUrl);
+    } else {
+        urls = QFileDialog::getOpenFileUrls(m_mainWindow, i18n("Open File"), startUrl.adjusted(QUrl::RemoveFilename));
+    }"""
+    open_repl = """#ifdef Q_OS_ANDROID
+    if (startUrl.isLocalFile()) {
+        urls = QFileDialog::getOpenFileUrls(m_mainWindow, i18n("Open File"), startUrl, kateAndroidOpenFileFilter());
+    } else {
+        urls = QFileDialog::getOpenFileUrls(m_mainWindow, i18n("Open File"), startUrl.adjusted(QUrl::RemoveFilename), kateAndroidOpenFileFilter());
+    }
+#else
+""" + open_anchor + "\n#endif"
+    text = replace_once(text, open_anchor, open_repl, "kateviewmanager.cpp Open File dialog filter")
+
+    path.write_text(text, encoding="utf-8")
+    print("kate apps/lib/kateviewmanager.cpp: Android Open dialog default filter patched")
+
+
 def main() -> None:
     if len(sys.argv) != 2:
         raise SystemExit(f"Usage: {sys.argv[0]} <kate-source-dir>")
@@ -860,6 +901,7 @@ def main() -> None:
     patch_kate_plugin_manager(root)
     patch_addons_cmake(root)
     patch_nodiscard_order(root)
+    patch_kateviewmanager_cpp(root)
     print("Kate Android patches applied successfully.")
 
 

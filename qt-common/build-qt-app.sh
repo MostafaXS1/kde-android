@@ -1246,6 +1246,23 @@ if declare -p REQUIRED_APK_PATTERNS >/dev/null 2>&1; then
     done
 fi
 
+AAPT2_BIN="$BUILD_TOOLS/aapt2"
+if [[ ! -x "$AAPT2_BIN" ]]; then
+    AAPT2_BIN="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name aapt2 2>/dev/null | sort -V | tail -n 1 || true)"
+fi
+if [[ -x "$AAPT2_BIN" ]]; then
+    MANIFEST_DUMP="$WORK_DIR/apk-manifest-tree.txt"
+    "$AAPT2_BIN" dump xmltree --file AndroidManifest.xml "$SIGNED" > "$MANIFEST_DUMP"
+    if grep -Eq 'mimeType\(0x[0-9a-fA-F]+\)="\*/\*"' "$MANIFEST_DUMP"; then
+        echo "ERROR: APK manifest still declares a wildcard */* MIME filter" >&2
+        exit 1
+    fi
+    MANIFEST_PATH_PATTERNS="$(grep -c 'pathPattern' "$MANIFEST_DUMP" || true)"
+    echo "PASS: APK manifest has no wildcard */* MIME filter (pathPattern entries: $MANIFEST_PATH_PATTERNS)"
+else
+    echo "WARNING: aapt2 not found under $BUILD_TOOLS; skipping built-manifest wildcard check" >&2
+fi
+
 VERIFY_DIR="$WORK_DIR/apk-verify"
 rm -rf "$VERIFY_DIR" && mkdir -p "$VERIFY_DIR"
 unzip -q -o "$SIGNED" "lib/$ANDROID_ABI/*.so" -d "$VERIFY_DIR"

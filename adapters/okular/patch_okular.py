@@ -600,6 +600,32 @@ static void okularAndroidShowTopBars(Shell *shell)
         "shell.cpp tryRaise KStartupInfo",
     )
 
+    text = replace_once(
+        text,
+        '    const bool useMimeTypeFilters = qgetenv("XDG_CURRENT_DESKTOP").toLower() == "kde";',
+        '    // OKULAR_ANDROID_OPEN_FILTER\n#ifdef Q_OS_ANDROID\n    const bool useMimeTypeFilters = false;\n#else\n    const bool useMimeTypeFilters = qgetenv("XDG_CURRENT_DESKTOP").toLower() == "kde";\n#endif',
+        "shell.cpp Android open dialog non-KDE filter branch",
+    )
+
+    text = replace_once(
+        text,
+        """        const QStringList allGlobPatterns = globPatterns.values();
+        namePatterns.prepend(i18n("All files (*)"));
+        namePatterns.prepend(i18n("All supported files (%1)", allGlobPatterns.join(QLatin1Char(' '))));
+        dlg->setNameFilters(namePatterns);""",
+        """        const QStringList allGlobPatterns = globPatterns.values();
+#ifdef Q_OS_ANDROID
+        // OKULAR_ANDROID_OPEN_FILTER: keep supported filetypes first and All files last.
+        namePatterns.prepend(i18n("All supported files (%1)", allGlobPatterns.join(QLatin1Char(' '))));
+        namePatterns.append(i18n("All files (*)"));
+#else
+        namePatterns.prepend(i18n("All files (*)"));
+        namePatterns.prepend(i18n("All supported files (%1)", allGlobPatterns.join(QLatin1Char(' '))));
+#endif
+        dlg->setNameFilters(namePatterns);""",
+        "shell.cpp Android open dialog supported-first name filters",
+    )
+
     write_changed(path, orig, text)
     print("shell/shell.cpp: patched for Android")
 

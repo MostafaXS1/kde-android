@@ -21,6 +21,7 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.widget.Toast;
 
 import com.anything.common.StoragePermissionHelper;
 
@@ -32,6 +33,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.Locale;
 
 /**
  * Qt6 Activity host for KDE Subtitle Composer Android.
@@ -53,6 +55,23 @@ public class SubtitleComposerActivity extends QtActivity {
     public static final int MIN_LONG_PRESS_MS = 135;
     public static final int MAX_LONG_PRESS_MS = 4000;
     private static final String[] ASSET_ROOTS = {"icons", "share"};
+    private static final String[] ALLOWED_EXTENSIONS = {
+            ".srt", ".ass", ".ssa", ".vtt", ".sub", ".idx", ".sbv",
+            ".mpl", ".mpl2", ".mpsub", ".smi", ".sami", ".lrc"
+    };
+    private static final String[] ALLOWED_MIME_TYPES = {
+            "application/x-subrip",
+            "text/x-ssa",
+            "text/x-ass",
+            "text/vtt",
+            "text/x-microdvd",
+            "text/x-mpsub",
+            "text/x-subviewer",
+            "text/x-mplsub",
+            "text/x-tmplayer",
+            "text/x-tmplayer+",
+            "application/x-vobsub"
+    };
 
     private static native boolean nativeHandleBack();
     private static native void openIntent(String uri);
@@ -310,10 +329,85 @@ public class SubtitleComposerActivity extends QtActivity {
         }
         Uri data = intent.getData();
         if (data == null) return;
+        final String mimeType = intent.getType();
+        if (!isSupportedSubtitleComposerUri(data, mimeType)) {
+            final String message = "Unsupported file type for Subtitle Composer";
+            Log.w(TAG, message + ": uri=" + data + " mime=" + mimeType);
+            Toast.makeText(getApplicationContext(), message, Toast.LENGTH_SHORT).show();
+            return;
+        }
         String resolved = resolveIntentUri(data, Intent.ACTION_EDIT.equals(action));
         if (resolved != null && !resolved.isEmpty()) {
             deliverUri(resolved);
         }
+    }
+
+    private static String stripUriPathQuery(String value) {
+        if (value == null) return null;
+        String lowered = value.toLowerCase(Locale.US);
+        final int query = lowered.indexOf('?');
+        if (query >= 0) lowered = lowered.substring(0, query);
+        final int fragment = lowered.indexOf('#');
+        if (fragment >= 0) lowered = lowered.substring(0, fragment);
+        return lowered;
+    }
+
+    private static boolean hasAllowedSubtitleComposerExtension(String value) {
+        final String lowered = stripUriPathQuery(value);
+        if (lowered == null) return false;
+        for (String ext : ALLOWED_EXTENSIONS) {
+            if (lowered.endsWith(ext)) return true;
+        }
+        return false;
+    }
+
+    private static boolean hasExplicitSubtitleComposerExtension(String value) {
+        final String lowered = stripUriPathQuery(value);
+        if (lowered == null) return false;
+        final int slash = lowered.lastIndexOf('/');
+        final String name = slash >= 0 ? lowered.substring(slash + 1) : lowered;
+        final int dot = name.lastIndexOf('.');
+        return dot > 0 && dot < name.length() - 1;
+    }
+
+    private static boolean isAllowedSubtitleComposerMime(String mimeType) {
+        if (mimeType == null) return false;
+        String normalized = mimeType.trim().toLowerCase(Locale.US);
+        final int semi = normalized.indexOf(';');
+        if (semi >= 0) normalized = normalized.substring(0, semi).trim();
+        for (String allowed : ALLOWED_MIME_TYPES) {
+            if (normalized.equals(allowed)) return true;
+        }
+        return false;
+    }
+
+    private String resolveDisplayName(Uri uri) {
+        if (uri == null || !"content".equalsIgnoreCase(uri.getScheme())) return null;
+        try (Cursor cursor = getContentResolver().query(
+                uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                final int index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (index >= 0) return cursor.getString(index);
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "Unable to query display name for " + uri, t);
+        }
+        return null;
+    }
+
+    private boolean isSupportedSubtitleComposerUri(Uri uri, String mimeType) {
+        if (uri == null) return false;
+        final String path = uri.getPath();
+        final String lastSegment = uri.getLastPathSegment();
+        final String displayName = resolveDisplayName(uri);
+        // If the URI/display name carries an explicit extension, that extension is authoritative.
+        if (hasExplicitSubtitleComposerExtension(displayName)) return hasAllowedSubtitleComposerExtension(displayName);
+        if (hasExplicitSubtitleComposerExtension(lastSegment)) return hasAllowedSubtitleComposerExtension(lastSegment);
+        if (hasExplicitSubtitleComposerExtension(path)) return hasAllowedSubtitleComposerExtension(path);
+        if (hasAllowedSubtitleComposerExtension(displayName) || hasAllowedSubtitleComposerExtension(lastSegment) || hasAllowedSubtitleComposerExtension(path)) {
+            return true;
+        }
+        return isAllowedSubtitleComposerMime(mimeType);
     }
 
     private String resolveIntentUri(Uri data, boolean forEdit) {

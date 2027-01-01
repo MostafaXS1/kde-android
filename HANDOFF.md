@@ -1,0 +1,23 @@
+# ADB Pending Queue
+
+**Do NOT run any `adb` commands on `SM-X216B` (`192.168.1.5:35089`) until the user explicitly re-allows ADB.**
+All device-side verification/cleanup below is queued; offline/CI work continues normally.
+
+## ADB_PENDING_T005b
+- Device cleanup from Glaxnimate UI testing:
+  - Remove `/data/local/tmp/glaxnimate-t005b/glaxnimate.apk` (and directory).
+  - Delete scratch APK/PNG copies once verification completes.
+  - Restore display sleep setting: `stay_on_while_plugged_in` was originally `0`, currently `7` (`svc power stayon false` / `settings put global stay_on_while_plugged_in 0`).
+  - Confirm `accelerometer_rotation=1` and `user_rotation=0`.
+- Complete live crash/UI stress test on final `com.anything.glaxnimate` v715 (`94fcaab1`):
+  - Menus (`File`/`Edit`/`View`/`Object`/`Help`), drawing/brush, timeline playback, dock switching, Android Settings dialog open/close (immersive off/on preserving topbar), Open/Save dialog default directory `/storage/emulated/0` + default format filter, save `.rawr` & reopen, back button, 500 ms long-press right-click, portrait/landscape rotation, force-stop/relaunch.
+  - Direct visual PNG inspection of screenshots (not OCR-only), plus `logcat -b crash` / main log check for FATAL/SIGSEGV/SIGABRT/ANR/Tombstone/dlopen failures.
+- Constraints: zero `/sdcard` writes/deletions; keep `/data` free space healthy by installing/removing one APK at a time.
+
+## ADB_PENDING_T005c
+- Install rebuilt `arm64-v8a` APKs for `kdenlive`, `kate`, `subtitlecomposer`, `okular` one at a time after CI green.
+- Verify `cmd package query-activities -a android.intent.action.VIEW -d file:///storage/emulated/0/<name>` matrix for `.mp4`, `.kdenlive`, `.pdf`, `.epub`, `.srt`, `.ass`, `.rawr`, `.svg`, `.py`, `.txt`, `.png`, `.zip`, `.docx`:
+  - Only appropriate app(s) resolve; `.zip`, `.docx` resolve none of the 5; `.mp4` resolves Kdenlive only; `.pdf`/`.epub` Okular only; `.srt`/`.ass` SubtitleComposer only; `.py` Kate only; `.kdenlive` Kdenlive only.
+- Verify runtime guards reject wrong-extension explicit `am start -a VIEW -d file:///...wrong.ext` with `Log.w` + Toast and zero crash, while valid filetypes still open.
+- Verify Open dialogs default to `/storage/emulated/0` and own-type file filters (`All files (*)` secondary/last only).
+- Verify top bar (`QMenuBar` + `QToolBar` + Android Settings button), All Files Access prompt/toggle, zero crashes/ANRs, then clean `/data/local/tmp` and restore device settings.

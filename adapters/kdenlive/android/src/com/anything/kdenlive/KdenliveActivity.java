@@ -4,12 +4,14 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.AssetManager;
 import android.content.res.Configuration;
+import android.database.Cursor;
 import android.graphics.Rect;
 import android.media.MediaCodecInfo;
 import android.media.MediaCodecList;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.OpenableColumns;
 import android.system.Os;
 import android.util.DisplayMetrics;
 import android.util.Log;
@@ -19,6 +21,7 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.widget.Toast;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -52,6 +55,12 @@ public class KdenliveActivity extends QtActivity {
     public static final int MIN_LONG_PRESS_MS = 135;
     public static final int MAX_LONG_PRESS_MS = 4000;
     private static final String[] ASSET_ROOTS = {"mlt-7", "icons", "qml"};
+    private static final String[] ALLOWED_EXTENSIONS = {
+            ".kdenlive",
+            ".mp4", ".m4v", ".mkv", ".mov", ".webm", ".avi", ".wmv", ".flv",
+            ".mpg", ".mpeg", ".mpe", ".mpv", ".ts", ".mts", ".m2ts",
+            ".3gp", ".3g2", ".ogv", ".vob", ".mxf", ".asf", ".rm", ".rmvb"
+    };
 
     private static native boolean nativeHandleBack();
 
@@ -80,11 +89,21 @@ public class KdenliveActivity extends QtActivity {
         }
 
         Intent intent = getIntent();
+        boolean rejectedIntent = false;
         if (intent != null && intent.getData() != null) {
-            intent.putExtra("applicationArguments", intent.getData().toString());
+            if (isSupportedKdenliveUri(intent.getData(), intent.getType())) {
+                intent.putExtra("applicationArguments", intent.getData().toString());
+            } else {
+                rejectedIntent = true;
+                final String message = "Unsupported file type for Kdenlive";
+                Log.w(TAG, message + ": uri=" + intent.getData() + " mime=" + intent.getType());
+            }
         }
 
         super.onCreate(savedInstanceState);
+        if (rejectedIntent) {
+            Toast.makeText(getApplicationContext(), "Unsupported file type for Kdenlive", Toast.LENGTH_SHORT).show();
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             getWindow().setDecorFitsSystemWindows(!sImmersiveMode);
             getWindow().getDecorView().setOnApplyWindowInsetsListener((v, insets) -> {
@@ -304,8 +323,80 @@ public class KdenliveActivity extends QtActivity {
         super.onNewIntent(intent);
         if (intent != null && intent.getData() != null) {
             Uri uri = intent.getData();
+            if (!isSupportedKdenliveUri(uri, intent.getType())) {
+                final String message = "Unsupported file type for Kdenlive";
+                Log.w(TAG, message + ": uri=" + uri + " mime=" + intent.getType());
+                Toast.makeText(getApplicationContext(), message, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            setIntent(intent);
             Log.i(TAG, "Received intent URI: " + uri);
         }
+    }
+
+    private static String stripUriPathQuery(String value) {
+        if (value == null) return null;
+        String lowered = value.toLowerCase(Locale.US);
+        final int query = lowered.indexOf('?');
+        if (query >= 0) lowered = lowered.substring(0, query);
+        final int fragment = lowered.indexOf('#');
+        if (fragment >= 0) lowered = lowered.substring(0, fragment);
+        return lowered;
+    }
+
+    private static boolean hasAllowedKdenliveExtension(String value) {
+        final String lowered = stripUriPathQuery(value);
+        if (lowered == null) return false;
+        for (String ext : ALLOWED_EXTENSIONS) {
+            if (lowered.endsWith(ext)) return true;
+        }
+        return false;
+    }
+
+    private static boolean hasExplicitKdenliveExtension(String value) {
+        final String lowered = stripUriPathQuery(value);
+        if (lowered == null) return false;
+        final int slash = lowered.lastIndexOf('/');
+        final String name = slash >= 0 ? lowered.substring(slash + 1) : lowered;
+        final int dot = name.lastIndexOf('.');
+        return dot > 0 && dot < name.length() - 1;
+    }
+
+    private static boolean isAllowedKdenliveMime(String mimeType) {
+        if (mimeType == null) return false;
+        String normalized = mimeType.trim().toLowerCase(Locale.US);
+        final int semi = normalized.indexOf(';');
+        if (semi >= 0) normalized = normalized.substring(0, semi).trim();
+        return normalized.startsWith("video/") || normalized.equals("application/x-kdenlive");
+    }
+
+    private String resolveDisplayName(Uri uri) {
+        if (uri == null || !"content".equalsIgnoreCase(uri.getScheme())) return null;
+        try (Cursor cursor = getContentResolver().query(
+                uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                final int index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (index >= 0) return cursor.getString(index);
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "Unable to query display name for " + uri, t);
+        }
+        return null;
+    }
+
+    private boolean isSupportedKdenliveUri(Uri uri, String mimeType) {
+        if (uri == null) return false;
+        final String path = uri.getPath();
+        final String lastSegment = uri.getLastPathSegment();
+        final String displayName = resolveDisplayName(uri);
+        // If the URI/display name carries an explicit extension, that extension is authoritative.
+        if (hasExplicitKdenliveExtension(displayName)) return hasAllowedKdenliveExtension(displayName);
+        if (hasExplicitKdenliveExtension(lastSegment)) return hasAllowedKdenliveExtension(lastSegment);
+        if (hasExplicitKdenliveExtension(path)) return hasAllowedKdenliveExtension(path);
+        if (hasAllowedKdenliveExtension(displayName) || hasAllowedKdenliveExtension(lastSegment) || hasAllowedKdenliveExtension(path)) {
+            return true;
+        }
+        return isAllowedKdenliveMime(mimeType);
     }
 
     private void configureEnvironment() throws Exception {

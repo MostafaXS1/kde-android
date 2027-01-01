@@ -95,38 +95,37 @@
                 <data android:mimeType="image/svg+xml" />
             </intent-filter>
 
-            <!-- Open documents/images by extension when Android MIME mapping is unknown -->
+            <!-- File-scheme-only extension fallback when Android MIME mapping is unknown (no mimeType, no content scheme) -->
             <intent-filter android:label="Okular (files)" android:priority="1">
                 <action android:name="android.intent.action.VIEW" />
                 <action android:name="android.intent.action.EDIT" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="file" />
-                <data android:scheme="content" />
-                <data android:mimeType="*/*" />
-                <data android:pathPattern=".*\\.pdf" />
-                <data android:pathPattern=".*\\.epub" />
-                <data android:pathPattern=".*\\.mobi" />
-                <data android:pathPattern=".*\\.fb2" />
-                <data android:pathPattern=".*\\.cbz" />
-                <data android:pathPattern=".*\\.cbt" />
-                <data android:pathPattern=".*\\.cbr" />
-                <data android:pathPattern=".*\\.djvu" />
-                <data android:pathPattern=".*\\.djv" />
-                <data android:pathPattern=".*\\.tif" />
-                <data android:pathPattern=".*\\.tiff" />
-                <data android:pathPattern=".*\\.xps" />
-                <data android:pathPattern=".*\\.oxps" />
-                <data android:pathPattern=".*\\.md" />
-                <data android:pathPattern=".*\\.markdown" />
-                <data android:pathPattern=".*\\.txt" />
-                <data android:pathPattern=".*\\.svg" />
-                <data android:pathPattern=".*\\.png" />
-                <data android:pathPattern=".*\\.jpg" />
-                <data android:pathPattern=".*\\.jpeg" />
-                <data android:pathPattern=".*\\.webp" />
-                <data android:pathPattern=".*\\.gif" />
-                <data android:pathPattern=".*\\.bmp" />
+                <data android:host="*" />
+                <data android:pathPattern=".*\.pdf" />
+                <data android:pathPattern=".*\.epub" />
+                <data android:pathPattern=".*\.mobi" />
+                <data android:pathPattern=".*\.fb2" />
+                <data android:pathPattern=".*\.cbz" />
+                <data android:pathPattern=".*\.cbt" />
+                <data android:pathPattern=".*\.cbr" />
+                <data android:pathPattern=".*\.djvu" />
+                <data android:pathPattern=".*\.djv" />
+                <data android:pathPattern=".*\.tif" />
+                <data android:pathPattern=".*\.tiff" />
+                <data android:pathPattern=".*\.xps" />
+                <data android:pathPattern=".*\.oxps" />
+                <data android:pathPattern=".*\.md" />
+                <data android:pathPattern=".*\.markdown" />
+                <data android:pathPattern=".*\.txt" />
+                <data android:pathPattern=".*\.svg" />
+                <data android:pathPattern=".*\.png" />
+                <data android:pathPattern=".*\.jpg" />
+                <data android:pathPattern=".*\.jpeg" />
+                <data android:pathPattern=".*\.webp" />
+                <data android:pathPattern=".*\.gif" />
+                <data android:pathPattern=".*\.bmp" />
             </intent-filter>
 
             <meta-data
