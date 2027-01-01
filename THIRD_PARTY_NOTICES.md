@@ -39,6 +39,11 @@ All build scripts, patches, and exact dependency versions used to produce the AP
 | **Kalzium** (`27.03.70`) / **libscience** | GPL-2.0-or-later | https://invent.kde.org/education/kalzium |
 | **KStars** (`3.8.7` upstream / `27.03.70` Android versionName) and bundled astronomical data | GPL-2.0-or-later (data includes public-domain Tycho-2/NOMAD/OpenNGC entries and GPLv2+-compatible Stellarium sky cultures) | https://invent.kde.org/education/kstars |
 | **LabPlot** (`3.0.80`) | GPL-2.0-or-later | https://invent.kde.org/education/labplot |
+| **Calligra** (`27.03.70`: Words, Sheets, Stage, Karbon) | GPL-2.0-or-later / LGPL-2.0-or-later (mixed components) | https://invent.kde.org/office/calligra |
+| **KDiagram** (`3.0.1`: KChart6, KGantt6) | GPL-2.0-or-later / LGPL-2.0-or-later | https://invent.kde.org/graphics/kdiagram |
+| **QRtfReader** (`1.0.0`) | BSD-2-Clause | https://invent.kde.org/libraries/qrtfreader |
+| **Boost** (`1.86.0`, header-only build-time multi_index) | BSL-1.0 | https://www.boost.org/ |
+| **OpenSSL** (Craft Android prefix) | Apache-2.0 | https://www.openssl.org/ |
 | **GSL** (`2.7.0`, ampl CMake fork, linked statically) | GPL-3.0-or-later | https://www.gnu.org/software/gsl/ / https://github.com/ampl/gsl |
 | **liborigin** (`3.0.4`, bundled in LabPlot, linked statically) | GPL-2.0-or-later | https://sourceforge.net/projects/liborigin/ |
 | **Qt-Advanced-Docking-System** (`2.4.x`/LabPlot bundled, linked statically) | LGPL-2.1-or-later / GPL-3.0-or-later | https://github.com/githubuser0xFFFF/Qt-Advanced-Docking-System |

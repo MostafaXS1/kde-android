@@ -87,6 +87,10 @@ jobs:
               "kalzium",
               "kstars",
               "labplot",
+              "calligrawords",
+              "calligrasheets",
+              "calligrastage",
+              "calligrakarbon",
           ]
 
           event = os.environ.get("EVENT_NAME", "")
@@ -287,6 +291,10 @@ jobs:
             labplot)
               BASE_VERSION="3.0.80"
               BASE_CODE="30080"
+              ;;
+            calligrawords|calligrasheets|calligrastage|calligrakarbon)
+              BASE_VERSION="27.03.70"
+              BASE_CODE="270370"
               ;;
             *)
               BASE_VERSION="27.03.70"
@@ -542,7 +550,7 @@ jobs:
             exit 1
           fi
           cat > dist/RELEASE_NOTES.md <<EOF
-          **Unofficial** community Android builds (separate \`arm64-v8a\` and \`x86_64\` APKs, minSdk 28) of KDE **Kdenlive** (\`com.anything.kdenlive\`), **Glaxnimate** (\`com.anything.glaxnimate\`), **Kate** (\`com.anything.kate\`), **Subtitle Composer** (\`com.anything.subtitlecomposer\`), and **Okular** (\`com.anything.okular\`), and **Kalzium** (\`com.anything.kalzium\`), **KStars** (\`com.anything.kstars\`), and **LabPlot** (\`com.anything.labplot\`), built on shared Qt6/KF6 kde-android infrastructure. Not affiliated with or endorsed by KDE.
+          **Unofficial** community Android builds (separate \`arm64-v8a\` and \`x86_64\` APKs, minSdk 28) of KDE **Kdenlive** (\`com.anything.kdenlive\`), **Glaxnimate** (\`com.anything.glaxnimate\`), **Kate** (\`com.anything.kate\`), **Subtitle Composer** (\`com.anything.subtitlecomposer\`), and **Okular** (\`com.anything.okular\`), and **Kalzium** (\`com.anything.kalzium\`), **KStars** (\`com.anything.kstars\`), **LabPlot** (\`com.anything.labplot\`), **Calligra Words** (\`com.anything.calligrawords\`), **Calligra Sheets** (\`com.anything.calligrasheets\`), **Calligra Stage** (\`com.anything.calligrastage\`), and **Karbon** (\`com.anything.calligrakarbon\`), built on shared Qt6/KF6 kde-android infrastructure. Not affiliated with or endorsed by KDE.
 
           ### Included APKs
           - **Kdenlive** (\`kdenlive-arm64-v8a.apk\`, \`kdenlive-x86_64.apk\`):
@@ -577,6 +585,22 @@ jobs:
             - Full desktop KDE Widgets / KXmlGui scientific data visualization & analysis UI: worksheets (Cartesian/polar/parametric/bar/lollipop/box plots, images, text labels, layouts), spreadsheets & matrices, notes, plots/axes/curves, statistics/fitting/numerical analysis via GSL 2.7.0 + Eigen3, Discount Markdown notes/labels, Poppler PDF rendering, and import/export (LabPlot \`.lml\`/\`.lml.gz\`/\`.lml.xz\`, Origin \`.opj\` via liborigin, CSV/ASCII/JSON, images, SVG/PDF/EPS, MCAP, Vector BLF/DBC, XLSX via bundled QXlsx when Qt6::GuiPrivate is available, SQLite via bundled Qt SQL driver)
             - Bundled templates, examples, colormaps, themes, datasets, pictures, \`functions.json\`, \`latex/preview.sty\`, Breeze Dark icons & native Breeze 6 \`QStyle\`
             - Android Settings toolbar dialog (immersive mode + hold-to-right-click), writable POSIX file dialogs defaulting to \`/storage/emulated/0\` (LabPlot project filters listed first), All Files Access, proper non-immersive system-bar inset border; no external \`ACTION_VIEW\` intents (zero wildcard \`*/*\` MIME filters and zero \`pathPattern\` entries; disabled desktop-only Python/Cantor/HDF5/NetCDF/FITS/ROOT/ReadStat/Matio/MQTT/QtSerialPort/Orcus/Parquet actions hidden)
+          - **Calligra Words** (\`calligrawords-arm64-v8a.apk\`, \`calligrawords-x86_64.apk\`):
+            - Full desktop Calligra Widgets/KXmlGui word processor (Calligra 27.03.70): page canvas, frames, styles, tables, images, formula (koformula), charts (KChart6), vector/music/3D/template shapes, dockers, autocorrect and text variables
+            - Formats: ODF \`.odt\`/\`.ott\`, OOXML \`.docx\` import/export, legacy \`.doc\` (wv2), \`.rtf\` (QRtfReader), \`.txt\`, ASCII, HTML/EPUB/MOBI/Wiki export; bundled templates/styles/palettes/icons + Breeze Dark \`.rcc\` + native Breeze 6 \`QStyle\`
+            - \`ACTION_VIEW\`/\`ACTION_EDIT\` scoped to \`.odt/.ott/.docx/.doc/.rtf/.txt\` (explicit document MIMEs + file-only extension fallback + runtime guard); Android Settings toolbar dialog, writable POSIX dialogs default \`/storage/emulated/0\`, All Files Access
+          - **Calligra Sheets** (\`calligrasheets-arm64-v8a.apk\`, \`calligrasheets-x86_64.apk\`):
+            - Full desktop Calligra Widgets/KXmlGui spreadsheet: formula bar, cell grid, named areas, charts (KChart6), pivot tables, CSV import/export, function modules (BitOps/Conversion/Database/DateTime/Engineering/Financial/Information/Logic/Math/Reference/Statistical/Text/Trigonometry), GSL 2.7.0 solver, Eigen3, sheet styles/templates, Qt SQLite driver
+            - Formats: ODF \`.ods\`/\`.ots\`, OOXML \`.xlsx\` import/export, legacy \`.xls\` import/export (sidewinder), \`.csv\`, GNUmeric, OpenCalc, Quattro Pro, HTML, dBASE, Applix Spread; bundled templates/styles/function metadata/icons + Breeze Dark \`.rcc\` + native Breeze 6 \`QStyle\`
+            - \`ACTION_VIEW\`/\`ACTION_EDIT\` scoped to \`.ods/.ots/.xlsx/.xls/.csv\` (explicit MIMEs + file-only extension fallback + runtime guard); Android Settings toolbar dialog, writable POSIX dialogs default \`/storage/emulated/0\`, All Files Access
+          - **Calligra Stage** (\`calligrastage-arm64-v8a.apk\`, \`calligrastage-x86_64.apk\`):
+            - Full desktop Calligra Widgets/KXmlGui presentation editor: slide canvas, master pages, page layouts/placeholders, notes, custom slide shows, presentation mode, shape animations, page effects, HTML/PDF export via Qt PrintSupport, charts (KChart6), formulas and vector shapes
+            - Formats: ODF \`.odp\`/\`.otp\`, OOXML \`.pptx\` import, legacy \`.ppt\` import (internal ppttoodp), KPresenter \`.kpr\` import; bundled templates/styles/animations/icons + Breeze Dark \`.rcc\` + native Breeze 6 \`QStyle\`
+            - \`ACTION_VIEW\`/\`ACTION_EDIT\` scoped to \`.odp/.otp/.pptx/.ppt\` (explicit MIMEs + file-only extension fallback + runtime guard); Android Settings toolbar dialog, writable POSIX dialogs default \`/storage/emulated/0\`, All Files Access
+          - **Karbon** (\`calligrakarbon-arm64-v8a.apk\`, \`calligrakarbon-x86_64.apk\`):
+            - Full desktop Calligra Widgets/KXmlGui vector graphics editor: canvas, path/artistic text/picture/vector/music/filter-effect shapes, dockers, path plugins (flatten/refine/round corners/whirl-pinch), palettes, gradients, charts (KChart6), formula/3D/template shapes
+            - Formats: \`.svg\`/\`.svgz\`/\`.odg\`/\`.otg\`/\`.karbon\` import/export, Karbon image export (PNG/JPEG), Karbon WMF export, WMF→SVG, XFig→ODG, Karbon 1.x→Karbon, XAML import/export; bundled templates/gradients/palettes/icons + Breeze Dark \`.rcc\` + native Breeze 6 \`QStyle\`
+            - \`ACTION_VIEW\`/\`ACTION_EDIT\` scoped to \`.svg/.svgz/.odg/.otg/.karbon\` (explicit MIMEs + file-only extension fallback + runtime guard); Android Settings toolbar dialog, writable POSIX dialogs default \`/storage/emulated/0\`, All Files Access
           - All apps are signed with the shared persistent release key for in-place updates.
           - All apps request All Files Access (\`MANAGE_EXTERNAL_STORAGE\`) once on first launch (API 30+) or legacy read/write storage on API 28-29, and expose an **All Files Access** status + **Grant All Files Access** button in the shared Android Settings dialog. The shared in-window \`QMenuBar\`/\`QToolBar\` top bar is enforced on Android.
 
@@ -590,10 +614,11 @@ jobs:
           - Kalzium on Android uses the desktop Widgets UI; optional desktop-only chemistry backends are disabled cleanly (actions hidden): AvogadroLibs 3D molecular editor/viewer (legacy desktop OpenGL API, no Craft Android package), OpenBabel converter/color scheme (no Craft Android package; upstream converter runs external \`obabel\`), and OCaml/Facile equation balancer (no Android OCaml/Facile toolchain). The periodic-table state machine no longer depends on Qt6 SCXML (replaced by an internal animation switcher), KF6 DocTools/KCrash are omitted on Android, and all core periodic-table, element, isotope, calculator, plotting, glossary, table, and bundled data features remain enabled.
           - KStars on Android uses the desktop Widgets/QPainter sky map UI (no OpenGL widget needed). Desktop-only astronomy-hardware and FITS subsystems are disabled and their actions hidden: INDI/Ekos server, FITS Viewer/CFITSIO, StellarSolver plate-solving, OpenCV debayer backends, GSL robust statistics, LibRaw, WCSLIB, libnova, LibXISF, XPlanet viewer, DBus scripting (Script Builder/Run Script), and KF6 KCrash/DBusAddons. KStars Lite and its QML assets are skipped; English UI strings only (ki18n translation installs skipped on Android); startup wizard/auto-update prompts are skipped on Android.
           - LabPlot on Android uses the desktop Widgets/KXmlGui UI with bundled Qt-Advanced-Docking-System (X11/XCB and Qt6::GuiPrivate dependencies disabled; QtWidgets-only panel layout). Desktop-only backends are disabled cleanly and their actions hidden: Python scripting/SDK, Cantor notebooks, HDF5, NetCDF, CFITSIO/FITS, ROOT, ReadStat, Matio, MQTT, QtSerialPort, Orcus/ODS, Apache Arrow/Parquet, FFTW, libcerf, and KCrash/KUserFeedback/DocTools. MCAP ZSTD/LZ4 compression is disabled (uncompressed MCAP supported); XLSX (bundled QXlsx) is built only when Qt6::GuiPrivate is available in the Android Qt prefix. External TeX engines and Python/Cantor helpers are unavailable on-device; core worksheets, spreadsheets, matrices, notes, plots, GSL/Eigen3 analysis/fitting, Discount Markdown, Poppler PDF rendering and LabPlot/Origin/CSV/JSON/ASCII/image/SVG/PDF/EPS/MCAP/Vector-BLF/DBC workflows remain enabled. No external \`ACTION_VIEW\`/\`ACTION_EDIT\` intent filters are declared (manifest declares \`MAIN\`/\`LAUNCHER\` only, zero wildcard \`*/*\` MIME filters and zero \`pathPattern\` entries).
+          - Calligra on Android uses the shared per-ABI \`qt-common/\` Calligra 27.03.70 core cache (libs, parts, plugins, templates, styles, icons, embedded KXMLGUI \`.rc\` Qt resource). Disabled cleanly: KCrash, Qt6Keychain secret store, KF6DocTools/translations, QCA2 encrypted OOXML/legacy Excel, Phonon event actions/videoshape, Poppler XPDF PDF import, external librevenge/libwpd/libwps/libvisio/libetonyek/libwpg/libmspub filters, desktop launcher/Gemini, script feature, DBus. Braindump requires Qt6 WebEngine (unavailable on Android, disabled upstream in release builds); Kexi (\`office/kexi\` master) is Qt5/KF5-only upstream and cannot be built without a major port. CalligraPlan (\`office/calligraplan\` 4.0.1) is Qt6/KF6 upstream; see HANDOFF for status.
           - Optional Kdenlive effect families not bundled: \`ladspa\`, \`sox\`, \`bigsh0t\`, \`gavl\`, \`opencv\`, \`movit\`.
 
           ### License & Source Availability (GPLv3)
-          These APKs include GPLv2+/GPLv3/LGPL/MPL/BSD components (Kdenlive, Glaxnimate, Kate, Subtitle Composer, Okular, Kalzium, KStars, LabPlot, GSL, liborigin, Qt-Advanced-Docking-System, MCAP, dbc_parser_cpp, Vector BLF, QXlsx, Poppler, DjVuLibre, ebook-tools, Discount, FFmpeg \`--enable-gpl --enable-version3\`, \`libx264\`, \`libx265\`, \`vid.stab\`, Frei0r, Rubber Band, FFTW3, MLT, Potrace, OpenAL Soft, KDE Breeze/KF6/Qt6, KPlotting, KUnitConversion, KNewStuff, KNotifyConfig, Eigen3).
+          These APKs include GPLv2+/GPLv3/LGPL/MPL/BSD components (Kdenlive, Glaxnimate, Kate, Subtitle Composer, Okular, Kalzium, KStars, LabPlot, Calligra, KChart6/KGantt6 (KDiagram), QRtfReader, Boost headers, OpenSSL, GSL, liborigin, Qt-Advanced-Docking-System, MCAP, dbc_parser_cpp, Vector BLF, QXlsx, Poppler, DjVuLibre, ebook-tools, Discount, FFmpeg \`--enable-gpl --enable-version3\`, \`libx264\`, \`libx265\`, \`vid.stab\`, Frei0r, Rubber Band, FFTW3, MLT, Potrace, OpenAL Soft, KDE Breeze/KF6/Qt6, KPlotting, KUnitConversion, KNewStuff, KNotifyConfig, Eigen3).
           See attached \`THIRD_PARTY_NOTICES.md\` and the full build scripts in this repository tag (\`${TAG}\`).
 
           ### Checksums

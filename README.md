@@ -1,6 +1,6 @@
 # kde-android
 
-Reusable **Qt 6 / KDE Frameworks 6 Android builder** (`arm64-v8a` and `x86_64`, separate per-ABI APKs, never universal) shipping **[KDE Kdenlive](https://invent.kde.org/multimedia/kdenlive)**, **[KDE Glaxnimate](https://invent.kde.org/graphics/glaxnimate)**, **[KDE Kate](https://invent.kde.org/utilities/kate)** (with Termux / PRoot setup integration), **[KDE Subtitle Composer](https://invent.kde.org/multimedia/subtitlecomposer)**, **[KDE Okular](https://invent.kde.org/graphics/okular)**, **[KDE Kalzium](https://invent.kde.org/education/kalzium)**, **[KDE KStars](https://invent.kde.org/education/kstars)**, and **[KDE LabPlot](https://invent.kde.org/education/labplot)**, native KDE Breeze 6 styling, shared All Files Access handling, and an extensible `adapters/<app>/` layout so additional Qt/KF6 desktop apps can be added cleanly.
+Reusable **Qt 6 / KDE Frameworks 6 Android builder** (`arm64-v8a` and `x86_64`, separate per-ABI APKs, never universal) shipping **[KDE Kdenlive](https://invent.kde.org/multimedia/kdenlive)**, **[KDE Glaxnimate](https://invent.kde.org/graphics/glaxnimate)**, **[KDE Kate](https://invent.kde.org/utilities/kate)** (with Termux / PRoot setup integration), **[KDE Subtitle Composer](https://invent.kde.org/multimedia/subtitlecomposer)**, **[KDE Okular](https://invent.kde.org/graphics/okular)**, **[KDE Kalzium](https://invent.kde.org/education/kalzium)**, **[KDE KStars](https://invent.kde.org/education/kstars)**, and **[KDE LabPlot](https://invent.kde.org/education/labplot)**, and the **Calligra office suite** (**[Calligra Words](https://invent.kde.org/office/calligra)**, **Sheets**, **Stage**, **Karbon**), native KDE Breeze 6 styling, shared All Files Access handling, and an extensible `adapters/<app>/` layout so additional Qt/KF6 desktop apps can be added cleanly.
 
 Repository: https://github.com/MostafaXS1/kde-android
 
@@ -30,6 +30,8 @@ kde-android/
 │   ├── build_gsl.sh                # GSL 2.7.0 static numerical analysis library (ampl/gsl CMake fork)
 │   ├── build_discount.sh           # Discount 3.0.2.0 Markdown library (libmarkdown.so)
 │   ├── build_eigen3.sh             # Eigen 3.4.0 header-only linear algebra library
+│   ├── build_calligra_core.sh      # Shared per-ABI Calligra 27.03.70 core + KDiagram + QRtfReader + Boost headers cache
+│   ├── patch_calligra_core.py      # Idempotent Calligra Android core patches (CMake, KXMLGUI QRC, MIME/AppData/FileDialog)
 │   ├── patches/
 │   │   └── djvulibre-3.5.30-cmake.patch  # DjVuLibre Android CMake build + modern compiler fixes
 │   ├── patch_mlt.py                # Idempotent MLT Android patches
@@ -89,6 +91,15 @@ kde-android/
 │       ├── patch_labplot.py        # Qt6 desktop LabPlot, X11-free QADS, CMake guards, Android bridge, hidden actions
 │       ├── ci_build.sh             # Thin wrapper calling qt-common/build-qt-app.sh labplot
 │       └── android/                # Manifest, build.gradle, LabPlotActivity.java, C++ bridge, adaptive icons
+│   ├── calligrawords/              # Calligra Words adapter (com.anything.calligrawords)
+│   │   ├── app.conf                # Manifest (breeze_icons, breeze_style, kf6_extra, eigen3, gsl, calligra)
+│   │   ├── prepare.sh              # Stages shared Plasma/Breeze bridge + thin Calligra wrapper + Android package
+│   │   ├── patch_calligrawords.py  # Idempotent app-specific wrapper patches
+│   │   ├── ci_build.sh             # Thin wrapper calling qt-common/build-qt-app.sh calligrawords
+│   │   └── android/                # Manifest, build.gradle, CalligraWordsActivity.java, C++ bridge, adaptive icons
+│   ├── calligrasheets/             # Calligra Sheets adapter (com.anything.calligrasheets)
+│   ├── calligrastage/              # Calligra Stage adapter (com.anything.calligrastage)
+│   └── calligrakarbon/             # Karbon adapter (com.anything.calligrakarbon)
 └── .github/workflows/
     └── build.yml                   # GitHub Actions CI matrix (arm64-v8a + x86_64) & releases
 ```
@@ -119,11 +130,19 @@ Inside `invent-registry.kde.org/sysadmin/ci-images/android-qt611-ci:latest`:
 ./build.sh kstars --abi x86_64
 ./build.sh labplot --abi arm64-v8a
 ./build.sh labplot --abi x86_64
+./build.sh calligrawords --abi arm64-v8a
+./build.sh calligrawords --abi x86_64
+./build.sh calligrasheets --abi arm64-v8a
+./build.sh calligrasheets --abi x86_64
+./build.sh calligrastage --abi arm64-v8a
+./build.sh calligrastage --abi x86_64
+./build.sh calligrakarbon --abi arm64-v8a
+./build.sh calligrakarbon --abi x86_64
 ```
 
 - `arm64-v8a` uses the prebuilt Qt6/KF6 prefix shipped in `android-qt611-ci` (`/home/user/android-arm64-clang`).
 - `x86_64` bootstraps the `android-x86_64-clang` Qt6/KF6 prefix via Craft binary cache (`files.kde.org/craft/Qt6`) and caches it under `.kdenlive-cache/x86_64`.
-- Every APK is strictly single-ABI (`kdenlive-arm64-v8a.apk`, `kdenlive-x86_64.apk`, `glaxnimate-arm64-v8a.apk`, `glaxnimate-x86_64.apk`, `kate-arm64-v8a.apk`, `kate-x86_64.apk`, `subtitlecomposer-*.apk`, `okular-*.apk`, `kalzium-*.apk`, `kstars-*.apk`, `labplot-*.apk`); universal APKs are never produced.
+- Every APK is strictly single-ABI (`kdenlive-arm64-v8a.apk`, `kdenlive-x86_64.apk`, `glaxnimate-arm64-v8a.apk`, `glaxnimate-x86_64.apk`, `kate-arm64-v8a.apk`, `kate-x86_64.apk`, `subtitlecomposer-*.apk`, `okular-*.apk`, `kalzium-*.apk`, `kstars-*.apk`, `labplot-*.apk`, `calligrawords-*.apk`, `calligrasheets-*.apk`, `calligrastage-*.apk`, `calligrakarbon-*.apk`); universal APKs are never produced.
 
 ### GitHub Actions CI Directives
 
@@ -150,15 +169,15 @@ Inside `invent-registry.kde.org/sysadmin/ci-images/android-qt611-ci:latest`:
 - **Shared top bar fix**: `qt-common/plasma_android.h` sets `Qt::AA_DontUseNativeMenuBar` and enforces a visible in-window `QMenuBar` plus primary `QToolBar` (`mainToolBar`/`extraToolBar`) on Android, where Qt 6.11 otherwise defaults `QMenuBar` to an unreachable native platform menu under the apps' `NoActionBar` theme.
 - **Shared edge-to-edge insets**: `qt-common/android/java/com/anything/common/PlasmaInsetsHelper.java` (staged into every app) keeps content padded inside system bars/cutout/IME whenever immersive mode is off on Android 15+ enforced edge-to-edge, while keeping fullscreen edge-to-edge content when immersive mode is on.
 - **Shared All Files Access**: `qt-common/android/java/com/anything/common/StoragePermissionHelper.java` is staged into every app by `qt-common/build-qt-app.sh`. Each Activity calls it from `onCreate`/`onResume` to request `MANAGE_EXTERNAL_STORAGE` once (API 30+, with `ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION` and fallback `ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION`) or `READ/WRITE_EXTERNAL_STORAGE` (API 28-29), guarded in `SharedPreferences` so declined users are not re-prompted. The shared **Android Settings** dialog shows an **All Files Access** status line and **Grant All Files Access** button.
-- **Manifests**: all eight adapters declare `MANAGE_EXTERNAL_STORAGE`, `READ_MEDIA_VIDEO`, `READ_MEDIA_AUDIO`, `READ_MEDIA_IMAGES`, `READ_EXTERNAL_STORAGE` (`maxSdkVersion=32`), `WRITE_EXTERNAL_STORAGE` (`maxSdkVersion=29`), and `requestLegacyExternalStorage="true"`.
+- **Manifests**: all adapters declare `MANAGE_EXTERNAL_STORAGE`, `READ_MEDIA_VIDEO`, `READ_MEDIA_AUDIO`, `READ_MEDIA_IMAGES`, `READ_EXTERNAL_STORAGE` (`maxSdkVersion=32`), `WRITE_EXTERNAL_STORAGE` (`maxSdkVersion=29`), and `requestLegacyExternalStorage="true"`.
 
 ## Signing & Releases
 
-- Package IDs: `com.anything.kdenlive` (Kdenlive), `com.anything.glaxnimate` (Glaxnimate), `com.anything.kate` (Kate), `com.anything.subtitlecomposer` (Subtitle Composer), `com.anything.okular` (Okular), `com.anything.kalzium` (Kalzium), `com.anything.kstars` (KStars), and `com.anything.labplot` (LabPlot), `arm64-v8a` and `x86_64`, `minSdk = 28`, `targetSdk = 36`.
+- Package IDs: `com.anything.kdenlive` (Kdenlive), `com.anything.glaxnimate` (Glaxnimate), `com.anything.kate` (Kate), `com.anything.subtitlecomposer` (Subtitle Composer), `com.anything.okular` (Okular), `com.anything.kalzium` (Kalzium), `com.anything.kstars` (KStars), `com.anything.labplot` (LabPlot), `com.anything.calligrawords` (Calligra Words), `com.anything.calligrasheets` (Calligra Sheets), `com.anything.calligrastage` (Calligra Stage), and `com.anything.calligrakarbon` (Karbon), `arm64-v8a` and `x86_64`, `minSdk = 28`, `targetSdk = 36`.
 - Persistent release signing uses GitHub Actions secrets: `KDENLIVE_KEYSTORE_BASE64`, `KDENLIVE_KEYSTORE_PASSWORD`, `KDENLIVE_KEY_ALIAS`, and optional `KDENLIVE_KEY_PASSWORD` (shared across apps; per-app `<APP>_KEYSTORE_*` or generic `APP_KEYSTORE_*` take precedence if defined). Without them, CI falls back to an ephemeral keystore and warns loudly.
 - Pushing a `v*` tag (or running `workflow_dispatch` with `publish_release=true` and `release_tag`) publishes a signed GitHub Release with per-ABI APKs, combined `SHA256SUMS.txt`, and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-- Default `versionName`: `27.03.70-android-unofficial` (Kdenlive), `0.6.70-android-unofficial` (Glaxnimate), `27.03.70-android-unofficial` (Kate), `0.8.2-android-unofficial` (Subtitle Composer), `27.03.70-android-unofficial` (Okular), `27.03.70-android-unofficial` (Kalzium), `27.03.70-android-unofficial` (KStars), and `3.0.80-android-unofficial` (LabPlot), overridable via workflow inputs.
+- Default `versionName`: `27.03.70-android-unofficial` (Kdenlive, Kate, Okular, Kalzium, KStars, Calligra Words, Calligra Sheets, Calligra Stage, Karbon), `0.6.70-android-unofficial` (Glaxnimate), `0.8.2-android-unofficial` (Subtitle Composer), and `3.0.80-android-unofficial` (LabPlot), overridable via workflow inputs.
 
 ## License & Notices
 
-The build scripts and adapter code in this repo are MIT-licensed (see [LICENSE](LICENSE)). The compiled APKs combine GPLv2+/GPLv3/LGPL upstream software (including Kdenlive, Glaxnimate, Kate, KTextEditor, Subtitle Composer, Okular, Kalzium, KStars, LabPlot, GSL, liborigin, Qt-Advanced-Docking-System, MCAP, dbc_parser_cpp, Vector BLF, QXlsx, Eigen3, Poppler, DjVuLibre, ebook-tools, Discount, FFmpeg `--enable-gpl --enable-version3`, `libx264`, `libx265`, `vid.stab`, Frei0r, Rubber Band, FFTW3, MLT, Potrace, OpenAL Soft, Termux PRoot runtime, KDE Frameworks 6, Breeze 6, and Qt 6) and are distributed under GPLv3 terms — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+The build scripts and adapter code in this repo are MIT-licensed (see [LICENSE](LICENSE)). The compiled APKs combine GPLv2+/GPLv3/LGPL upstream software (including Kdenlive, Glaxnimate, Kate, KTextEditor, Subtitle Composer, Okular, Kalzium, KStars, LabPlot, Calligra, KChart6/KGantt6 (KDiagram), QRtfReader, Boost headers, OpenSSL, GSL, liborigin, Qt-Advanced-Docking-System, MCAP, dbc_parser_cpp, Vector BLF, QXlsx, Eigen3, Poppler, DjVuLibre, ebook-tools, Discount, FFmpeg `--enable-gpl --enable-version3`, `libx264`, `libx265`, `vid.stab`, Frei0r, Rubber Band, FFTW3, MLT, Potrace, OpenAL Soft, Termux PRoot runtime, KDE Frameworks 6, Breeze 6, and Qt 6) and are distributed under GPLv3 terms — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

@@ -341,6 +341,8 @@ DOC_DEPS_PREFIX="${DOC_DEPS_PREFIX:-$CACHE_DIR/doc-deps-${ABI_SLUG}}"
 EIGEN3_PREFIX="${EIGEN3_PREFIX:-$CACHE_DIR/eigen3-${ABI_SLUG}}"
 GSL_PREFIX="${GSL_PREFIX:-$CACHE_DIR/gsl-${ABI_SLUG}}"
 DISCOUNT_PREFIX="${DISCOUNT_PREFIX:-$CACHE_DIR/discount-${ABI_SLUG}}"
+CALLIGRA_CORE_PREFIX="${CALLIGRA_CORE_PREFIX:-$CACHE_DIR/calligra-core-${ABI_SLUG}}"
+export CALLIGRA_CORE_PREFIX
 
 if has_feature kddw; then
     echo "=== Stage 2a: KDDockWidgets 2.4.1 ==="
@@ -406,6 +408,11 @@ fi
 if has_feature discount; then
     echo "=== Stage 2n: Discount 3.0.2.0 (Markdown libmarkdown.so) ==="
     bash "$COMMON/build_discount.sh" "$DISCOUNT_PREFIX" "$WORK_DIR/discount"
+fi
+if has_feature calligra; then
+    echo "=== Stage 2o: Shared Calligra 4.x core / KDiagram / QRtfReader (cached per ABI) ==="
+    export KF6_EXTRA_PREFIX EIGEN3_PREFIX GSL_PREFIX
+    bash "$COMMON/build_calligra_core.sh" "$CALLIGRA_CORE_PREFIX" "$CRAFT_ROOT" "$ECM_DIR" "$WORK_DIR/calligra-core"
 fi
 
 # ------------------------------------------------------------------
@@ -542,6 +549,7 @@ export DOC_DEPS_INSTALL_PREFIX="$DOC_DEPS_PREFIX"
 export EIGEN3_PREFIX="$EIGEN3_PREFIX"
 export GSL_PREFIX="$GSL_PREFIX"
 export DISCOUNT_PREFIX="$DISCOUNT_PREFIX"
+export CALLIGRA_CORE_PREFIX="$CALLIGRA_CORE_PREFIX"
 export BREEZE_PREFIX="$BREEZE_PREFIX"
 export OPENSSL_ROOT_DIR="${OPENSSL_ROOT_DIR:-$CRAFT_ROOT}"
 
@@ -567,6 +575,7 @@ has_feature poppler && PREFIX_PATH="$POPPLER_PREFIX;$PREFIX_PATH"
 has_feature eigen3 && PREFIX_PATH="$EIGEN3_PREFIX;$PREFIX_PATH"
 has_feature gsl && PREFIX_PATH="$GSL_PREFIX;$PREFIX_PATH"
 has_feature discount && PREFIX_PATH="$DISCOUNT_PREFIX;$PREFIX_PATH"
+has_feature calligra && PREFIX_PATH="$CALLIGRA_CORE_PREFIX;$PREFIX_PATH"
 
 EIGEN3_CMAKE_ARGS=()
 if has_feature eigen3; then
@@ -984,6 +993,52 @@ if has_feature labplot; then
     fi
 fi
 
+# Bundle Calligra core libraries, flattened plugins and Qt SQLite driver
+if has_feature calligra; then
+    echo "=== Bundling Calligra core libraries, plugins & SQLite driver ==="
+    if [[ ! -f "$CALLIGRA_CORE_PREFIX/.calligra-core-ok" ]]; then
+        echo "ERROR: Shared Calligra core prefix missing at $CALLIGRA_CORE_PREFIX" >&2
+        exit 1
+    fi
+    if [[ ! -d "$CALLIGRA_CORE_PREFIX/share" ]]; then
+        echo "ERROR: Shared Calligra share assets missing at $CALLIGRA_CORE_PREFIX/share" >&2
+        exit 1
+    fi
+    while IFS= read -r -d '' f; do
+        cp -f "$f" "$LIBS_DIR/"
+    done < <(find "$CALLIGRA_CORE_PREFIX/lib" -maxdepth 1 -type f -name '*.so*' -print0 2>/dev/null)
+    CALLIGRA_PLUGIN_COUNT=0
+    while IFS= read -r -d '' f; do
+        rel="${f#*/plugins/}"
+        subdir="$(dirname "$rel")"
+        base="$(basename "$rel")"
+        prefix="libplugins_${subdir//\//_}_"
+        cp -f "$f" "$LIBS_DIR/${prefix}${base}"
+        CALLIGRA_PLUGIN_COUNT=$((CALLIGRA_PLUGIN_COUNT + 1))
+    done < <(find "$CALLIGRA_CORE_PREFIX" -type f -name '*.so' -path '*/plugins/*' -print0 2>/dev/null)
+    if [[ "$CALLIGRA_PLUGIN_COUNT" -lt 1 ]]; then
+        echo "ERROR: No Calligra plugins found under $CALLIGRA_CORE_PREFIX" >&2
+        find "$CALLIGRA_CORE_PREFIX" -maxdepth 5 -type f -name '*.so' >&2 || true
+        exit 1
+    fi
+    QSQLITE_FOUND=0
+    for qdir in "$CRAFT_ROOT/plugins/sqldrivers" "$CRAFT_ROOT/lib/qt6/plugins/sqldrivers" "$CRAFT_ROOT/lib/plugins/sqldrivers"; do
+        if [[ -d "$qdir" ]]; then
+            while IFS= read -r -d '' f; do
+                cp -f "$f" "$LIBS_DIR/"
+                QSQLITE_FOUND=1
+            done < <(find "$qdir" -maxdepth 1 -type f -name '*qsqlite*.so' -print0 2>/dev/null)
+        fi
+    done
+    if [[ "$QSQLITE_FOUND" -eq 0 ]]; then
+        while IFS= read -r -d '' f; do
+            cp -f "$f" "$LIBS_DIR/"
+            QSQLITE_FOUND=1
+        done < <(find "$CRAFT_ROOT" -maxdepth 6 -type f -path '*sqldrivers*' -name '*qsqlite*.so' -print0 2>/dev/null)
+    fi
+    echo "Bundled Calligra libs: $(find "$LIBS_DIR" -maxdepth 1 -name '*.so' | wc -l), renamed plugins: ${CALLIGRA_PLUGIN_COUNT}, qsqlite=${QSQLITE_FOUND}"
+fi
+
 echo "=== Collecting transitive runtime libs from CRAFT_ROOT ==="
 READELF="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
 RUNTIME_LIB_ROOTS=("$APP_INSTALL/bin" "$APP_INSTALL/lib" "$BREEZE_STYLE_PREFIX/plugins/styles")
@@ -997,6 +1052,7 @@ if has_feature mlt; then RUNTIME_LIB_ROOTS+=("$MLT_PREFIX/lib" "$MLT_PREFIX/lib/
 if has_feature poppler; then RUNTIME_LIB_ROOTS+=("$POPPLER_PREFIX/lib"); fi
 if has_feature doc_deps; then RUNTIME_LIB_ROOTS+=("$DOC_DEPS_PREFIX/lib"); fi
 if has_feature discount; then RUNTIME_LIB_ROOTS+=("$DISCOUNT_PREFIX/lib"); fi
+if has_feature calligra; then RUNTIME_LIB_ROOTS+=("$CALLIGRA_CORE_PREFIX/lib"); fi
 python3 - "$READELF" "$CRAFT_ROOT/lib" "$LIBS_DIR" "${RUNTIME_LIB_ROOTS[@]}" <<'PY'
 from pathlib import Path
 import re, shutil, subprocess, sys
@@ -1192,6 +1248,69 @@ while queue:
 print(f"LabPlot closure libs copied into LIBS_DIR ({len(copied)}): {', '.join(sorted(copied))}")
 if missing:
     print(f"WARNING: LabPlot unresolved DT_NEEDED libs: {', '.join(sorted(missing))}")
+PY
+fi
+
+if has_feature calligra; then
+    echo "=== Resolving Calligra/KF6_EXTRA/Craft full DT_NEEDED closure ==="
+    python3 - "$READELF" "$LIBS_DIR" "$CALLIGRA_CORE_PREFIX/lib" "$APP_INSTALL/lib" "$CRAFT_ROOT/lib" "$KF6_EXTRA_PREFIX/lib" "$BREEZE_STYLE_PREFIX/plugins/styles" "$POPPLER_PREFIX/lib" "$KDDW_PREFIX/lib" "$KTEXTEDITOR_PREFIX/lib" <<'PY'
+from pathlib import Path
+import re, shutil, subprocess, sys
+
+readelf, dest_dir = sys.argv[1], Path(sys.argv[2])
+search_dirs = [Path(p) for p in sys.argv[3:] if p and Path(p).is_dir()]
+dest_dir.mkdir(parents=True, exist_ok=True)
+SYS_LIBS = {
+    "libc.so", "libm.so", "libdl.so", "liblog.so", "libandroid.so",
+    "libEGL.so", "libGLESv1_CM.so", "libGLESv2.so", "libGLESv3.so",
+    "libOpenSLES.so", "libmediandk.so", "libaaudio.so", "libvulkan.so",
+    "libz.so", "libjnigraphics.so", "libnativewindow.so", "libcamera2ndk.so",
+    "libc++_shared.so", "libOpenMAXAL.so", "libstdc++.so",
+}
+PROOT_RUNTIME_SO = {
+    "libproot.so", "libproot_loader.so", "libproot_talloc.so",
+    "libproot_shmem.so", "libproot_lzma.so", "libxz.so",
+}
+sources = {}
+for sd in [dest_dir] + search_dirs:
+    for f in sd.glob("*.so"):
+        if f.is_file():
+            sources.setdefault(f.name, f)
+
+def needed(path: Path) -> list[str]:
+    out = subprocess.check_output([readelf, "-d", str(path)], text=True, stderr=subprocess.DEVNULL)
+    return re.findall(r"Shared library: \[([^\]]+)\]", out)
+
+queue = [f for f in dest_dir.glob("*.so") if f.name not in PROOT_RUNTIME_SO]
+visited = set()
+copied, missing = [], set()
+while queue:
+    cur = queue.pop()
+    rp = cur.resolve()
+    if rp in visited:
+        continue
+    visited.add(rp)
+    try:
+        deps = needed(cur)
+    except Exception:
+        continue
+    for d in deps:
+        if d in SYS_LIBS:
+            continue
+        target = dest_dir / d
+        if not target.exists():
+            cand = sources.get(d)
+            if cand is not None and cand.is_file() and cand.resolve() != target.resolve():
+                shutil.copy2(cand, target)
+                copied.append(d)
+            elif cand is None:
+                missing.add(d)
+                continue
+        if target.resolve() not in visited:
+            queue.append(target)
+print(f"Calligra closure libs copied into LIBS_DIR ({len(copied)}): {', '.join(sorted(copied))}")
+if missing:
+    print(f"WARNING: Calligra unresolved DT_NEEDED libs: {', '.join(sorted(missing))}")
 PY
 fi
 
