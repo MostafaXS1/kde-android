@@ -883,6 +883,220 @@ static QString kateAndroidOpenFileFilter()
     print("kate apps/lib/kateviewmanager.cpp: Android Open dialog default filter patched")
 
 
+def patch_kate_folder_and_git(root: Path) -> None:
+    # 1. addons/project/kateprojectplugin.cpp: only auto-detect VCS projects when backend can provide tool
+    path = root / "addons/project/kateprojectplugin.cpp"
+    text = path.read_text(encoding="utf-8")
+    if "KATE_ANDROID_VCS_GUARD" in text:
+        print("kate addons/project/kateprojectplugin.cpp: VCS guard already patched")
+    else:
+        text = replace_once(
+            text,
+            '#include "kateprojectplugin.h"\n',
+            '#include "kateprojectplugin.h"\n#ifdef Q_OS_ANDROID\n#include "kate_android_bridge.h"\n#endif\n',
+            "kateprojectplugin.cpp bridge include",
+        )
+        text = replace_once(
+            text,
+            """KateProject *KateProjectPlugin::detectGit(const QDir &dir, const QVariantMap &baseProjectMap)
+{
+    // allow .git as dir and file (file for git worktree stuff, https://git-scm.com/docs/git-worktree)""",
+            """KateProject *KateProjectPlugin::detectGit(const QDir &dir, const QVariantMap &baseProjectMap)
+{
+#ifdef Q_OS_ANDROID
+    // KATE_ANDROID_VCS_GUARD: only auto-detect git projects when backend can provide git
+    if (!kate_android::canProvideCommand(QStringLiteral("git"))) {
+        return nullptr;
+    }
+#endif
+    // allow .git as dir and file (file for git worktree stuff, https://git-scm.com/docs/git-worktree)""",
+            "kateprojectplugin.cpp detectGit Android guard",
+        )
+        for vcs, func, marker_file in (
+            ("svn", "detectSubversion", "SubversionFolderName"),
+            ("hg", "detectMercurial", "MercurialFolderName"),
+            ("fossil", "detectFossil", "FossilCheckoutFileName"),
+        ):
+            anchor = f"KateProject *KateProjectPlugin::{func}(const QDir &dir, const QVariantMap &baseProjectMap)\n{{\n"
+            repl = (
+                anchor
+                + f"#ifdef Q_OS_ANDROID\n"
+                + f"    // KATE_ANDROID_VCS_GUARD: only auto-detect {vcs} projects when backend can provide {vcs}\n"
+                + f"    if (!kate_android::canProvideCommand(QStringLiteral(\"{vcs}\"))) {{\n"
+                + f"        return nullptr;\n"
+                + f"    }}\n"
+                + "#endif\n"
+            )
+            text = replace_once(text, anchor, repl, f"kateprojectplugin.cpp {func} Android guard")
+        path.write_text(text, encoding="utf-8")
+        print("kate addons/project/kateprojectplugin.cpp: Android VCS detection guards patched")
+
+    # 2. addons/project/kateprojectworker.cpp: fall back to directory scan when git is unavailable
+    path = root / "addons/project/kateprojectworker.cpp"
+    text = path.read_text(encoding="utf-8")
+    if "KATE_ANDROID_GIT_FALLBACK" in text:
+        print("kate addons/project/kateprojectworker.cpp: git fallback already patched")
+    else:
+        text = replace_once(
+            text,
+            """    if (major == -1) {
+        Q_EMIT errorOccurred(notInstalledErrorString(QStringLiteral("'git'")));
+        return;
+    }""",
+            """    if (major == -1) {
+#ifdef Q_OS_ANDROID
+        // KATE_ANDROID_GIT_FALLBACK: no git backend -> scan folder directly (no error spam)
+        QVariantMap dirEntry;
+        dirEntry[QStringLiteral("directory")] = QStringLiteral("./");
+        dirEntry[QStringLiteral("recursive")] = recursive;
+        filesFromDirectory(dir, recursive, dirEntry, outFiles);
+        return;
+#else
+        Q_EMIT errorOccurred(notInstalledErrorString(QStringLiteral("'git'")));
+        return;
+#endif
+    }""",
+            "kateprojectworker.cpp filesFromGit fallback",
+        )
+        path.write_text(text, encoding="utf-8")
+        print("kate addons/project/kateprojectworker.cpp: Android git fallback patched")
+
+    # 3. addons/project/gitwidget.cpp: suppress bogus git errors/processes without a git backend
+    path = root / "addons/project/gitwidget.cpp"
+    text = path.read_text(encoding="utf-8")
+    if "KATE_ANDROID_NO_GIT_MSG" in text:
+        print("kate addons/project/gitwidget.cpp: git guard already patched")
+    else:
+        text = replace_once(
+            text,
+            """void GitWidget::setDotGitPath()
+{
+    const QString baseDir = m_pluginView->projectBaseDir();
+    if (baseDir.isEmpty()) {
+        return;
+    }
+
+    const auto dotGitPath = getRepoBasePath(baseDir);""",
+            """void GitWidget::setDotGitPath()
+{
+    const QString baseDir = m_pluginView->projectBaseDir();
+    if (baseDir.isEmpty()) {
+        return;
+    }
+
+#ifdef Q_OS_ANDROID
+    // KATE_ANDROID_NO_GIT_MSG: no git backend configured -> skip git discovery/error spam
+    if (safeExecutableName(QStringLiteral("git")).isEmpty()) {
+        m_topLevelGitPath = baseDir;
+        m_activeGitDirPath = baseDir;
+        m_gitIndexFilePath.clear();
+        return;
+    }
+#endif
+
+    const auto dotGitPath = getRepoBasePath(baseDir);""",
+            "gitwidget.cpp setDotGitPath Android guard",
+        )
+        text = replace_once(
+            text,
+            """    connect(git, &QProcess::errorOccurred, this, [this, git](QProcess::ProcessError pe) {
+        // git program missing is not an error
+        sendMessage(git->errorString(), pe != QProcess::FailedToStart);
+        git->deleteLater();
+    });""",
+            """    connect(git, &QProcess::errorOccurred, this, [this, git](QProcess::ProcessError pe) {
+#ifdef Q_OS_ANDROID
+        // KATE_ANDROID_NO_GIT_MSG: never emit bogus "No program defined" errors without git
+        if (git->program().isEmpty()) {
+            git->deleteLater();
+            return;
+        }
+#endif
+        // git program missing is not an error
+        sendMessage(git->errorString(), pe != QProcess::FailedToStart);
+        git->deleteLater();
+    });""",
+            "gitwidget.cpp gitp empty program Android guard",
+        )
+        text = replace_once(
+            text,
+            """void GitWidget::slotUpdateStatus()
+{
+    const auto args = QStringList{QStringLiteral("status"), QStringLiteral("-z"), QStringLiteral("-u")};""",
+            """void GitWidget::slotUpdateStatus()
+{
+#ifdef Q_OS_ANDROID
+    // KATE_ANDROID_NO_GIT_MSG: skip status polling without a git backend
+    if (safeExecutableName(QStringLiteral("git")).isEmpty()) {
+        if (m_refreshButton) {
+            m_refreshButton->setBusy(false);
+        }
+        return;
+    }
+#endif
+    const auto args = QStringList{QStringLiteral("status"), QStringLiteral("-z"), QStringLiteral("-u")};""",
+            "gitwidget.cpp slotUpdateStatus Android guard",
+        )
+        path.write_text(text, encoding="utf-8")
+        print("kate addons/project/gitwidget.cpp: Android git error guards patched")
+
+    # 4. apps/lib/gitprocess.cpp: do not cache missing git version across backend setup
+    path = root / "apps/lib/gitprocess.cpp"
+    text = path.read_text(encoding="utf-8")
+    if "KATE_ANDROID_GIT_VERSION" in text:
+        print("kate apps/lib/gitprocess.cpp: getGitVersion already patched")
+    else:
+        text = replace_once(
+            text,
+            """GitVersionInfo getGitVersion(const QString &workingDir)
+{
+    // cache internal result to avoid expensive recalculation
+    static const GitVersionInfo cachedVersion = getGitVersionUncached(workingDir);
+    return cachedVersion;
+}""",
+            """GitVersionInfo getGitVersion(const QString &workingDir)
+{
+#ifdef Q_OS_ANDROID
+    // KATE_ANDROID_GIT_VERSION: don't cache a missing-git result across backend setup
+    return getGitVersionUncached(workingDir);
+#else
+    // cache internal result to avoid expensive recalculation
+    static const GitVersionInfo cachedVersion = getGitVersionUncached(workingDir);
+    return cachedVersion;
+#endif
+}""",
+            "gitprocess.cpp Android dynamic getGitVersion",
+        )
+        path.write_text(text, encoding="utf-8")
+        print("kate apps/lib/gitprocess.cpp: Android getGitVersion cache disabled")
+
+    # 5. apps/lib/katemainwindow.cpp: suppress desktop PATH/TMPDIR diagnostic messages on Android
+    path = root / "apps/lib/katemainwindow.cpp"
+    text = path.read_text(encoding="utf-8")
+    if "KATE_ANDROID_NO_PATH_LOG" in text:
+        print("kate apps/lib/katemainwindow.cpp: PATH log guard already patched")
+    else:
+        text = replace_once(
+            text,
+            """    // log the path
+    Utils::showMessage(qEnvironmentVariable("PATH"), QIcon(), QStringLiteral("PATH"), MessageType::Info, m_wrapper);
+    if (KSandbox::isInside()) {
+        Utils::showMessage(QStringLiteral("TMPDIR=%1").arg(qEnvironmentVariable("TMPDIR")), QIcon(), QStringLiteral("TMPDIR"), MessageType::Info, m_wrapper);
+    }""",
+            """#ifndef Q_OS_ANDROID
+    // KATE_ANDROID_NO_PATH_LOG: suppress PATH/TMPDIR info spam on Android
+    // log the path
+    Utils::showMessage(qEnvironmentVariable("PATH"), QIcon(), QStringLiteral("PATH"), MessageType::Info, m_wrapper);
+    if (KSandbox::isInside()) {
+        Utils::showMessage(QStringLiteral("TMPDIR=%1").arg(qEnvironmentVariable("TMPDIR")), QIcon(), QStringLiteral("TMPDIR"), MessageType::Info, m_wrapper);
+    }
+#endif""",
+            "katemainwindow.cpp Android PATH log guard",
+        )
+        path.write_text(text, encoding="utf-8")
+        print("kate apps/lib/katemainwindow.cpp: Android PATH log suppressed")
+
+
 def main() -> None:
     if len(sys.argv) != 2:
         raise SystemExit(f"Usage: {sys.argv[0]} <kate-source-dir>")
@@ -902,6 +1116,7 @@ def main() -> None:
     patch_addons_cmake(root)
     patch_nodiscard_order(root)
     patch_kateviewmanager_cpp(root)
+    patch_kate_folder_and_git(root)
     print("Kate Android patches applied successfully.")
 
 

@@ -419,7 +419,15 @@ inline bool isTextInputObject(QObject *obj)
         if (name.contains("TextEdit") || name.contains("TextInput")
             || name.contains("TextField") || name.contains("TextArea")
             || name.contains("LineEdit") || name.contains("SpinBox")
-            || name.contains("KTextEdit")) {
+            || name.contains("KTextEdit")
+            || name.contains("KTextEditor::View")) {
+            return true;
+        }
+    }
+    // KTextEditor::ViewPrivate and other custom text widgets accept input methods
+    // without inheriting QTextEdit/QLineEdit; don't remap Backspace->Delete there.
+    if (auto *widget = qobject_cast<QWidget *>(obj)) {
+        if (widget->testAttribute(Qt::WA_InputMethodEnabled)) {
             return true;
         }
     }
