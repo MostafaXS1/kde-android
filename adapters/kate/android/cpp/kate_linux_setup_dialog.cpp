@@ -180,7 +180,7 @@ void KateLinuxSetupDialog::buildUi(bool firstRun)
         QGuiApplication::clipboard()->setText(m_setupCommandEdit->text());
         kate_android::handleAction(QStringLiteral("termux:paste"));
     });
-    connect(m_btnAllowFiles, &QPushButton::clicked, this, [this]() {
+    connect(m_btnAllowFiles, &QPushButton::clicked, this, []() {
         kate_android::handleAction(QStringLiteral("termux:files"));
     });
     connect(m_btnRecheck, &QPushButton::clicked, this, [this]() {
@@ -299,11 +299,11 @@ void KateLinuxSetupDialog::buildUi(bool firstRun)
     shellRow->addStretch(1);
     t3->addLayout(shellRow);
 
-    auto *cmdLabel = new QLabel(
+    auto *cmdRunLabel = new QLabel(
         QStringLiteral("Test / run a command through the active backend (routed via TermuxBroker or PRoot):"),
         toolsPage);
-    cmdLabel->setWordWrap(true);
-    t3->addWidget(cmdLabel);
+    cmdRunLabel->setWordWrap(true);
+    t3->addWidget(cmdRunLabel);
 
     auto *runRow = new QHBoxLayout();
     m_cmdInput = new QLineEdit(QStringLiteral("git --version"), toolsPage);
