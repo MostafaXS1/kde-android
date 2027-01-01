@@ -277,6 +277,20 @@ set_package_properties(OpenSSL PROPERTIES
 
     replace_exact(
         p,
+        "set(HAVE_OPENGL ${Qt6OpenGL_FOUND})\n",
+        '''# CALLIGRA_ANDROID_HAVE_OPENGL
+if(ANDROID)
+    set(HAVE_OPENGL FALSE)
+else()
+    set(HAVE_OPENGL ${Qt6OpenGL_FOUND})
+endif()
+''',
+        "root disable legacy QGLWidget OpenGL path on Android",
+        "# CALLIGRA_ANDROID_HAVE_OPENGL",
+    )
+
+    replace_exact(
+        p,
         '''find_package(Perl REQUIRED)
 find_package(ZLIB REQUIRED)
 
@@ -840,7 +854,7 @@ class QUrl;
 #endif
 ''',
         "KoApplication.cpp skip parser.process on Android",
-        "# CALLIGRA_ANDROID_NO_CMDLINE",
+        "// CALLIGRA_ANDROID_NO_CMDLINE",
     )
     replace_exact(
         root / "libs/main/KoApplication.cpp",
@@ -1304,7 +1318,7 @@ KoFileDialog::KoFileDialog(QWidget *parent, KoFileDialog::DialogType type, const
 #endif
 """,
         "KoFileDialog.cpp Android MIME filter table",
-        "CALLIGRA_ANDROID_MIME_FILTER_TABLE",
+        "// CALLIGRA_ANDROID_MIME_FILTER_FALLBACK",
     )
     replace_exact(
         root / "libs/widgetutils/KoFileDialog.cpp",
