@@ -63,7 +63,7 @@
 
             <meta-data
                 android:name="android.app.lib_name"
-                android:value="glaxnimate_mobile" />
+                android:value="glaxnimate" />
             <meta-data
                 android:name="android.app.arguments"
                 android:value="" />

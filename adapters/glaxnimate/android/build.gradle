@@ -40,7 +40,7 @@ tasks.register('copyGlaxnimateAssets', Copy) {
     from("$installPrefix/share") {
         include "glaxnimate/**"
     }
-    into 'assets/'
+    into 'assets/share'
 }
 
 android {

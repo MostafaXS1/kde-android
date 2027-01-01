@@ -528,8 +528,8 @@ jobs:
             - MLT 7.42.0 with \`vid.stab\`, \`rubberband\`, \`fftw3\`, \`glaxnimate\`, and Frei0r plugins (including Cairo)
             - Built-in \`ffmpeg\`, \`ffprobe\`, and \`ffplay\` (\`SDL2\`)
           - **Glaxnimate** (\`glaxnimate-arm64-v8a.apk\`, \`glaxnimate-x86_64.apk\`):
-            - Mobile vector animation editor (Lottie JSON, TGS, SVG/SVGZ, RAWR, AVD, AEP, Rive, raster/spritesheet)
-            - Native **ThorVG** renderer, bundled **Potrace** bitmap tracing, **FFmpeg** video/GIF/WebP export, **Cairo** PDF/PostScript formats, bundled palettes/templates/emoji, Breeze Dark icons & native Breeze 6 \`QStyle\`
+            - Full desktop Widgets vector animation editor (\`MOBILE_UI=OFF\`): in-window File/Edit/Tools/View/Document/Playback/Layers/Object/Path/Text/Plugins/Settings/Help menus, Breeze 6 desktop toolbars & docks, framed/checkered canvas, Android Settings button with All Files Access status
+            - Vector formats (Lottie JSON, TGS, SVG/SVGZ, RAWR, AVD, AEP, Rive, raster/spritesheet), native **ThorVG** renderer, bundled **Potrace** bitmap tracing, **FFmpeg** video/GIF/WebP export, **Cairo** PDF/PostScript formats, bundled palettes/templates/emoji, full Breeze Dark icons & native Breeze 6 \`QStyle\`
           - **Kate** (\`kate-arm64-v8a.apk\`, \`kate-x86_64.apk\`):
             - Advanced text editor with **KTextEditor 6.33.0** & **KSyntaxHighlighting** (syntax definitions/themes, code folding, minimap, multi-cursor, Vi mode, regex search/replace)
             - Full plugin suite (filetree, project + Git, search, LSP client, tabswitcher, textfilter, snippets, symbolviewer, format, git-blame/decorations, bookmarks, build, externaltools, filebrowser, etc.) + Breeze Dark icons & native Breeze 6 \`QStyle\`

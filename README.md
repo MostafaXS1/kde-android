@@ -47,7 +47,7 @@ kde-android/
 │   └── glaxnimate/                 # Glaxnimate adapter
 │       ├── app.conf                # Declarative app manifest (com.anything.glaxnimate)
 │       ├── prepare.sh              # Submodules + common header + Glaxnimate patches + Android skeleton
-│       ├── patch_glaxnimate.py     # Qt6 APK, FFmpeg/Cairo/Potrace, Breeze Dark, PlasmaPopupWM patches
+│       ├── patch_glaxnimate.py     # Desktop UI target, Qt6 APK, FFmpeg/Cairo/Potrace, Breeze Dark, PlasmaPopupWM patches
 │       ├── ci_build.sh             # Thin wrapper calling qt-common/build-qt-app.sh glaxnimate
 │       └── android/                # AndroidManifest.xml, build.gradle, GlaxnimateActivity.java, icons
 │   └── kate/                       # Kate adapter (com.anything.kate)

@@ -38,13 +38,20 @@ public class GlaxnimateActivity extends QtActivity {
     private static final String TAG = "GlaxnimateAndroid";
     private static final String PREFS = "glaxnimate_assets";
     private static final String PREFS_SETTINGS = "glaxnimate_android_settings";
-    private static final String KEY_ASSETS_VERSION = "extracted_version_v1";
+    private static final String KEY_ASSETS_VERSION = "extracted_version_v2";
     private static final String KEY_IMMERSIVE = "immersive_mode";
     private static final String KEY_LONG_PRESS_MS = "long_press_ms";
     public static final int DEFAULT_LONG_PRESS_MS = 500;
     public static final int MIN_LONG_PRESS_MS = 135;
     public static final int MAX_LONG_PRESS_MS = 4000;
-    private static final String[] ASSET_ROOTS = {"icons"};
+    private static final String[] ASSET_ROOTS = {
+            "icons",
+            "share/glaxnimate/glaxnimate/images",
+            "share/glaxnimate/glaxnimate/palettes",
+            "share/glaxnimate/glaxnimate/templates",
+            "share/glaxnimate/glaxnimate/plugins",
+            "share/glaxnimate/glaxnimate/emoji/sets.json"
+    };
 
     private static native boolean nativeHandleBack();
     private static native void openIntent(String uri);
@@ -347,7 +354,8 @@ public class GlaxnimateActivity extends QtActivity {
         String versionTag = getPackageVersionTag();
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         File rccFile = new File(getFilesDir(), "icons/breeze/breeze-icons-dark.rcc");
-        if (versionTag.equals(prefs.getString(KEY_ASSETS_VERSION, "")) && rccFile.isFile()) {
+        File bgFile = new File(getFilesDir(), "share/glaxnimate/glaxnimate/images/widgets/background.png");
+        if (versionTag.equals(prefs.getString(KEY_ASSETS_VERSION, "")) && rccFile.isFile() && bgFile.isFile()) {
             return;
         }
         AssetManager assets = getAssets();

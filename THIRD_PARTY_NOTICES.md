@@ -44,6 +44,7 @@ All build scripts, patches, and exact dependency versions used to produce the AP
 | **Termux app & proot-distro images** (downloaded at user request, not bundled in APK) | GPL-3.0-only / GPL-3.0-or-later | https://github.com/termux/termux-app / https://github.com/termux/proot-distro |
 | **ThorVG** (bundled with Glaxnimate) | MIT | https://github.com/thorvg/thorvg |
 | **Potrace** (`1.16`, bundled with Glaxnimate) | GPL-2.0-or-later | https://potrace.sourceforge.net/ |
+| **Noto Emoji** (`v2.051`, bundled with Glaxnimate) / **Twemoji** (`jdecked/twemoji`, downloaded in-app on user request) | Apache-2.0 / CC-BY-SA-4.0 | https://github.com/googlefonts/noto-emoji / https://github.com/jdecked/twemoji |
 | **KDE Breeze Icons** (`v6.33.0`) | LGPL-3.0-or-later | https://invent.kde.org/frameworks/breeze-icons |
 | **libvpx** (`1.15.2`) | BSD-3-Clause | https://github.com/webmproject/libvpx |
 | **SVT-AV1** (`v2.3.0`) | BSD-3-Clause-Clear | https://github.com/AOMediaCodec/SVT-AV1 |
