@@ -952,6 +952,7 @@ using namespace glaxnimate;""",
         plasma_android::setupIconThemePaths();
         QIcon::setThemeName(QStringLiteral("breeze-dark"));
         QIcon::setFallbackThemeName(QStringLiteral("breeze"));
+        QIcon::setFallbackSearchPaths(utils::data_paths(QStringLiteral("images/icons")));
         plasma_android::setupPlasmaAndPopupWM(app);
     }
 #endif""",
@@ -1383,6 +1384,47 @@ def patch_script_console(root: Path) -> None:
     print("glaxnimate script_console.cpp: Python-less PluginUiDialog stub patched")
 
 
+def patch_desktop_ui_guards(root: Path) -> None:
+    """Upstream guards mobile-UI behavior inside shared GUI sources with Q_OS_ANDROID.
+
+    With MOBILE_UI=OFF on Android we want the desktop implementation (context menus,
+    tree icons, dialogs, toolbars/docks), so switch those mobile-only guards to
+    MOBILE_UI while leaving genuine Android platform fixes (soft keyboard, text
+    font scaling, icon theme platform detection) intact.
+    """
+    files = [
+        "src/gui/tools/select_tool.cpp",
+        "src/gui/tools/edit_tool.cpp",
+        "src/gui/tools/draw_tool.cpp",
+        "src/gui/graphics/transform_graphics_item.cpp",
+        "src/gui/item_models/document_node_model.cpp",
+        "src/gui/widgets/shape_style/color_selector.cpp",
+        "src/gui/widgets/shape_style/stroke_style_widget.cpp",
+        "src/gui/widgets/timeline/frame_controls_widget.cpp",
+        "src/gui/widgets/dialogs/trace_dialog.cpp",
+        "src/gui/widgets/docks/layer_view.cpp",
+        "src/gui/widgets/flow_layout.cpp",
+        "src/gui/emoji/emoji_dialog.cpp",
+    ]
+    changed_any = False
+    for rel in files:
+        path = root / rel
+        if not path.is_file():
+            print(f"warning: {rel} not found; skipping UI guard patch")
+            continue
+        text = path.read_text(encoding="utf-8")
+        new_text = text.replace("#ifndef Q_OS_ANDROID", "#ifndef MOBILE_UI").replace(
+            "#ifdef Q_OS_ANDROID", "#ifdef MOBILE_UI"
+        )
+        if new_text != text:
+            path.write_text(new_text, encoding="utf-8")
+            changed_any = True
+    if changed_any:
+        print("glaxnimate shared GUI mobile guards switched to MOBILE_UI for desktop Android")
+    else:
+        print("glaxnimate shared GUI mobile guards: already patched or none")
+
+
 def patch_qtcolorwidgets_versioning(root: Path) -> None:
     path = root / "external/Qt-Color-Widgets/cmake/modules/ProjectVersioning.cmake"
     if not path.is_file():
@@ -1444,6 +1486,7 @@ def main() -> int:
     patch_import_export_dialog(root)
     patch_gw_impl_ui(root)
     patch_script_console(root)
+    patch_desktop_ui_guards(root)
     patch_intent_handler(root)
     patch_qtcolorwidgets_versioning(root)
     return 0
