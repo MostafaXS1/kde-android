@@ -96,6 +96,35 @@ COMMON_CMAKE_ARGS+=("${KCFG_ARGS[@]}")
 export PKG_CONFIG_LIBDIR="$CRAFT_ROOT/lib/pkgconfig:$KF6_EXTRA_PREFIX/lib/pkgconfig:$PREFIX/lib/pkgconfig"
 export PKG_CONFIG_PATH="$PKG_CONFIG_LIBDIR"
 
+# Repair KF6KCMUtils 6.33.0 cross-compile tooling include in restored cache.
+if [[ -f "$KF6_EXTRA_PREFIX/lib/cmake/KF6KCMUtils/KF6KCMUtilsConfig.cmake" ]]; then
+    python3 - "$KF6_EXTRA_PREFIX/lib/cmake/KF6KCMUtils/KF6KCMUtilsConfig.cmake" <<'PY'
+from pathlib import Path
+import re, sys
+p = Path(sys.argv[1])
+t = p.read_text(encoding="utf-8")
+if "# ANDROID_FIX_KCMUTILS_TOOLING" not in t:
+    pat = re.compile(
+        r'find_file\(KCMUTILS_TARGETSFILE\s+KF6KCMUtils/KF6KCMUtilsToolingTargets\.cmake.*?NO_CMAKE_FIND_ROOT_PATH\)\s*\n\s*include\("\$\{KCMUTILS_TARGETSFILE\}"\)',
+        re.S,
+    )
+    new = '''# ANDROID_FIX_KCMUTILS_TOOLING
+    find_file(KCMUTILS_TARGETSFILE KF6KCMUtilsToolingTargets.cmake
+        PATHS ${KF6_HOST_TOOLING} ${CMAKE_CURRENT_LIST_DIR}
+        NO_DEFAULT_PATH
+        NO_CMAKE_FIND_ROOT_PATH)
+    if(KCMUTILS_TARGETSFILE)
+        include("${KCMUTILS_TARGETSFILE}")
+    endif()'''
+    t2, n = pat.subn(new, t, count=1)
+    if n == 1:
+        p.write_text(t2, encoding="utf-8")
+        print(f"patched {p}")
+    else:
+        print(f"WARNING: KF6KCMUtils config anchor not found in {p}", file=sys.stderr)
+PY
+fi
+
 append_strip_versions_cmake() {
     local cmake_file="$1"
     python3 - "$cmake_file" <<'PY'

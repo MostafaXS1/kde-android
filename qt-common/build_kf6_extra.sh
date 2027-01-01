@@ -50,6 +50,55 @@ PKGS=(
 
 mkdir -p "$PREFIX" "$WORK" "$PREFIX/.stamps"
 
+# Upstream KF6KCMUtils 6.33.0 installs a Config.cmake that looks for
+# KF6KCMUtils/KF6KCMUtilsToolingTargets.cmake under ${CMAKE_CURRENT_LIST_DIR}
+# (producing a nested KF6KCMUtils/KF6KCMUtils path) and then unconditionally
+# includes the resulting *-NOTFOUND variable during cross-compilation.
+# Patch existing cached prefixes (and any freshly installed one below) so
+# find_package(KF6 COMPONENTS KCMUtils) works for Calligra/Plan builds.
+fix_kcmutils_config() {
+    local cfg="$PREFIX/lib/cmake/KF6KCMUtils/KF6KCMUtilsConfig.cmake"
+    [[ -f "$cfg" ]] || return 0
+    python3 - "$cfg" <<'PY'
+from pathlib import Path
+import re
+import sys
+
+p = Path(sys.argv[1])
+t = p.read_text(encoding="utf-8")
+marker = "# ANDROID_FIX_KCMUTILS_TOOLING"
+if marker in t:
+    raise SystemExit(0)
+old = '''    find_file(KCMUTILS_TARGETSFILE KF6KCMUtils/KF6KCMUtilsToolingTargets.cmake
+        PATHS ${KF6_HOST_TOOLING} ${CMAKE_CURRENT_LIST_DIR}
+        NO_DEFAULT_PATH
+        NO_CMAKE_FIND_ROOT_PATH)
+    include("${KCMUTILS_TARGETSFILE}")'''
+new = '''    # ANDROID_FIX_KCMUTILS_TOOLING
+    find_file(KCMUTILS_TARGETSFILE KF6KCMUtilsToolingTargets.cmake
+        PATHS ${KF6_HOST_TOOLING} ${CMAKE_CURRENT_LIST_DIR}
+        NO_DEFAULT_PATH
+        NO_CMAKE_FIND_ROOT_PATH)
+    if(KCMUTILS_TARGETSFILE)
+        include("${KCMUTILS_TARGETSFILE}")
+    endif()'''
+if old in t:
+    t = t.replace(old, new, 1)
+else:
+    pat = re.compile(
+        r'find_file\(KCMUTILS_TARGETSFILE\s+KF6KCMUtils/KF6KCMUtilsToolingTargets\.cmake.*?NO_CMAKE_FIND_ROOT_PATH\)\s*\n\s*include\("\$\{KCMUTILS_TARGETSFILE\}"\)',
+        re.S,
+    )
+    t2, n = pat.subn(new, t, count=1)
+    if n != 1:
+        raise SystemExit(f"ERROR: KF6KCMUtilsConfig.cmake anchor not found in {p}")
+    t = t2
+p.write_text(t, encoding="utf-8")
+print(f"[fix_kcmutils_config] patched {p}")
+PY
+}
+fix_kcmutils_config
+
 ALL_OK=1
 for pkg in "${PKGS[@]}"; do
     if [[ ! -f "$PREFIX/.stamps/${pkg}-${KF_TAG}" ]]; then
@@ -182,6 +231,9 @@ PY
 
     cmake --build "$BLD" --parallel "$JOBS"
     cmake --install "$BLD"
+    if [[ "$pkg" == "kcmutils" ]]; then
+        fix_kcmutils_config
+    fi
     touch "$STAMP"
     echo "Installed $pkg ($KF_TAG)"
 done
