@@ -147,12 +147,45 @@ def patch_desktop_target_cmake(root: Path) -> None:
         text = text.replace(anchor_exe, repl_exe, 1)
         changed = True
 
-    trace_anchor = "    target_link_libraries(${PROJECT_SLUG} Glaxnimate::Trace)\n\n    install(TARGETS ${PROJECT_SLUG} DESTINATION bin)\n"
-    if "GLAXNIMATE_ANDROID_DESKTOP_TARGET" in text and trace_anchor in text:
-        repl_trace = """    target_link_libraries(${PROJECT_SLUG} Glaxnimate::Trace)
+    # Qt6 Android qt_add_executable() internally calls keyword target_link_libraries(),
+    # so all uses on ${PROJECT_SLUG} must use the keyword signature.
+    old_links = """    target_link_libraries(${PROJECT_SLUG} Glaxnimate::Core Glaxnimate::Gui Glaxnimate::Plugin QtColorWidgets)
+    if ( GLAXNIMATE_PYTHON_ENABLED )
+        target_link_libraries(${PROJECT_SLUG} GlaxnimatePythonEmbed)
+    endif()
+
+    target_link_libraries(${PROJECT_SLUG} Glaxnimate::Trace)"""
+    if "GLAXNIMATE_ANDROID_KEYWORD_TLL" not in text:
+        if old_links not in text:
+            raise SystemExit("ERROR: src/CMakeLists.txt target_link_libraries block anchor not found")
+        text = text.replace(
+            old_links,
+            """    # GLAXNIMATE_ANDROID_KEYWORD_TLL: Qt6 Android qt_add_executable uses keyword signature
+    target_link_libraries(${PROJECT_SLUG} PUBLIC Glaxnimate::Core Glaxnimate::Gui Glaxnimate::Plugin QtColorWidgets)
+    if ( GLAXNIMATE_PYTHON_ENABLED )
+        target_link_libraries(${PROJECT_SLUG} PUBLIC GlaxnimatePythonEmbed)
+    endif()
+
+    target_link_libraries(${PROJECT_SLUG} PUBLIC Glaxnimate::Trace)""",
+            1,
+        )
+        mod_old = "        target_link_libraries(${PROJECT_SLUG} Glaxnimate${MODULE})"
+        mod_new = "        target_link_libraries(${PROJECT_SLUG} PUBLIC Glaxnimate${MODULE})"
+        if mod_old in text:
+            text = text.replace(mod_old, mod_new, 1)
+        changed = True
+
+    trace_anchor = """    target_link_libraries(${PROJECT_SLUG} PUBLIC Glaxnimate::Trace)
+
+    install(TARGETS ${PROJECT_SLUG} DESTINATION bin)
+"""
+    if "QT_ANDROID_PACKAGE_SOURCE_DIR" not in text:
+        if trace_anchor not in text:
+            raise SystemExit("ERROR: src/CMakeLists.txt target_link_libraries/install anchor not found")
+        repl_trace = """    target_link_libraries(${PROJECT_SLUG} PUBLIC Glaxnimate::Trace)
 
     if ( ANDROID )
-        target_link_libraries(${PROJECT_SLUG} Qt6::CorePrivate)
+        target_link_libraries(${PROJECT_SLUG} PRIVATE Qt6::CorePrivate)
         set_target_properties(${PROJECT_SLUG} PROPERTIES
             PREFIX "lib"
             QT_ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_SOURCE_DIR}/android-glaxnimate"
