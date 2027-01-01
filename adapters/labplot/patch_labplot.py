@@ -327,6 +327,23 @@ set(CMAKE_AUTORCC ON)""",
 
     text = replace_exact(
         text,
+        """if(Discount_FOUND)
+    target_link_libraries(labplotlib Discount::Lib)
+endif()""",
+        """if(Discount_FOUND)
+    # LABPLOT_ANDROID_DISCOUNT_INCLUDE: propagate Discount headers to backend object libs too
+    foreach(_labplot_discount_obj labplot_core_obj labplot_data_obj labplot_worksheet_obj labplot_datasources_obj)
+        target_include_directories(${_labplot_discount_obj} PRIVATE ${Discount_INCLUDE_DIR})
+    endforeach()
+    target_include_directories(labplotbackendlib PUBLIC ${Discount_INCLUDE_DIR})
+    target_link_libraries(labplotlib Discount::Lib)
+endif()""",
+        "src/CMakeLists propagate Discount_INCLUDE_DIR to object libs",
+        "# LABPLOT_ANDROID_DISCOUNT_INCLUDE",
+    )
+
+    text = replace_exact(
+        text,
         """# create icon files on WIN/MAC and add icons to the executable
 if(${ECM_VERSION} VERSION_GREATER "5.48.0")
     # creates LABPLOT_ICONS.ico/LABPLOT_ICONS.icns
