@@ -503,6 +503,22 @@ def patch_gitprocess(root: Path) -> None:
     print("kate apps/lib/gitprocess.cpp: patched")
 
 
+def patch_kate_apps_cmake(root: Path) -> None:
+    path = root / "apps/CMakeLists.txt"
+    text = path.read_text(encoding="utf-8")
+    if "KATE_ANDROID_APPS_CMAKE" in text:
+        print("kate apps/CMakeLists.txt: already patched")
+        return
+    text = replace_once(
+        text,
+        "# the KWrite application\necm_optional_add_subdirectory(kwrite)",
+        "# KATE_ANDROID_APPS_CMAKE: skip standalone KWrite app on Android\nif(NOT ANDROID)\n    ecm_optional_add_subdirectory(kwrite)\nendif()",
+        "apps/CMakeLists.txt kwrite",
+    )
+    path.write_text(text, encoding="utf-8")
+    print("kate apps/CMakeLists.txt: patched (skipped kwrite on Android)")
+
+
 def patch_kate_app_cmake(root: Path) -> None:
     path = root / "apps/kate/CMakeLists.txt"
     text = path.read_text(encoding="utf-8")
@@ -783,6 +799,7 @@ def main() -> None:
     patch_katemainwindow_cpp(root)
     patch_hostprocess(root)
     patch_gitprocess(root)
+    patch_kate_apps_cmake(root)
     patch_kate_app_cmake(root)
     patch_kate_main(root)
     patch_addons_cmake(root)
