@@ -474,6 +474,25 @@ def patch_qads(root: Path) -> None:
         else:
             print(f"  [skip] QADS {name} (already patched)")
 
+    # FloatingDockContainer.h declares moveEvent/resizeEvent/event under
+    # `#elif defined(Q_OS_UNIX)`; guard that too so Android uses QWidget defaults
+    # (matching the disabled Unix definitions in FloatingDockContainer.cpp).
+    fh = qads / "FloatingDockContainer.h"
+    txt = fh.read_text(encoding="utf-8")
+    if "LABPLOT_ANDROID_QADS_HEADER" not in txt:
+        old_elif = "#elif defined(Q_OS_UNIX)"
+        if txt.count(old_elif) != 1:
+            raise SystemExit("ERROR: QADS FloatingDockContainer.h #elif Q_OS_UNIX anchor mismatch")
+        txt = txt.replace(
+            old_elif,
+            "#elif defined(Q_OS_UNIX) && !defined(Q_OS_ANDROID) // LABPLOT_ANDROID_QADS_HEADER",
+            1,
+        )
+        fh.write_text(txt, encoding="utf-8")
+        print("  [patch] QADS FloatingDockContainer.h: Android guard on #elif Q_OS_UNIX")
+    else:
+        print("  [skip] QADS FloatingDockContainer.h #elif guard (already patched)")
+
 
 def patch_3rdparty_cmake(root: Path) -> None:
     p = root / "src" / "3rdparty" / "CMakeLists.txt"
