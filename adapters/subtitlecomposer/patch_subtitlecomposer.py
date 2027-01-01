@@ -266,6 +266,13 @@ def patch_application_cpp(root: Path) -> None:
 
     text = replace_once(
         text,
+        "Application::createMainWindow()\n{\n\tm_mainWindow = new MainWindow();",
+        "Application::createMainWindow()\n{\n\tm_mainWindow = new MainWindow();\n#ifdef Q_OS_ANDROID\n\t// Qt 6.11 defaults to the Android native menu bar, which is unreachable with a\n\t// NoActionBar theme (no overflow button); force an in-window QMenuBar widget.\n\tif(QMenuBar *menuBar = m_mainWindow->menuBar()) {\n\t\tmenuBar->setNativeMenuBar(false);\n\t\tmenuBar->show();\n\t}\n#endif",
+        "application.cpp in-window QMenuBar on Android",
+    )
+
+    text = replace_once(
+        text,
         "\tm_mainWindow->findChild<QMenuBar *>(QString(), Qt::FindDirectChildrenOnly)->show();",
         "\tif(QMenuBar *menuBar = m_mainWindow->findChild<QMenuBar *>(QString(), Qt::FindDirectChildrenOnly))\n\t\tmenuBar->show();",
         "application.cpp menubar null guard",
@@ -295,7 +302,7 @@ def patch_application_cpp(root: Path) -> None:
     text = replace_once(
         text,
         "\topenDlg.setModal(true);\n\topenDlg.selectUrl(m_lastVideoUrl);",
-        "\topenDlg.setModal(true);\n\tQUrl lastVideoDialogUrl = m_lastVideoUrl;\n\tif(!lastVideoDialogUrl.isLocalFile() || lastVideoDialogUrl.toLocalFile().isEmpty())\n\t\tlastVideoDialogUrl = QUrl::fromLocalFile(QDir::homePath());\n\topenDlg.selectUrl(lastVideoDialogUrl);",
+        "\topenDlg.setModal(true);\n\tQUrl lastVideoDialogUrl = m_lastVideoUrl;\n\tif(!lastVideoDialogUrl.isLocalFile() || lastVideoDialogUrl.toLocalFile().isEmpty())\n\t\tlastVideoDialogUrl = QUrl::fromLocalFile(QDir::homePath());\n\tconst QFileInfo lastVideoInfo(lastVideoDialogUrl.toLocalFile());\n\tif(lastVideoInfo.isDir())\n\t\topenDlg.setDirectory(lastVideoInfo.absoluteFilePath());\n\telse\n\t\topenDlg.selectUrl(lastVideoDialogUrl);",
         "application.cpp openVideo dialog dir",
     )
 
@@ -316,7 +323,11 @@ def patch_application_subtitle_cpp(root: Path) -> None:
         "\tQUrl openUrl = m_lastSubtitleUrl;\n"
         "\tif(!openUrl.isLocalFile() || openUrl.toLocalFile().isEmpty())\n"
         "\t\topenUrl = QUrl::fromLocalFile(QDir::homePath());\n"
-        "\topenDlg.selectUrl(openUrl);"
+        "\tconst QFileInfo openInfo(openUrl.toLocalFile());\n"
+        "\tif(openInfo.isDir())\n"
+        "\t\topenDlg.setDirectory(openInfo.absoluteFilePath());\n"
+        "\telse\n"
+        "\t\topenDlg.selectUrl(openUrl);"
     )
     if text.count(open_anchor) != 2:
         raise SystemExit(f"ERROR: Expected 2 openSubtitle dialog anchors, got {text.count(open_anchor)}")
@@ -342,6 +353,14 @@ def patch_application_subtitle_cpp(root: Path) -> None:
     if text.count(save_anchor) != 2:
         raise SystemExit(f"ERROR: Expected 2 saveSubtitle dialog anchors, got {text.count(save_anchor)}")
     text = text.replace(save_anchor, save_repl)
+
+    saved_url_anchor = "\t\tconst QUrl url = saveDlg.selectedUrls().constFirst();"
+    if text.count(saved_url_anchor) != 2:
+        raise SystemExit(f"ERROR: Expected 2 selectedUrls anchors, got {text.count(saved_url_anchor)}")
+    text = text.replace(
+        saved_url_anchor,
+        saved_url_anchor + "\n\t\tm_lastSubtitleUrl = url;",
+    )
 
     old_split = """\tQStringList args;
 \targs << splitUrl.toString(QUrl::PreferLocalFile);
