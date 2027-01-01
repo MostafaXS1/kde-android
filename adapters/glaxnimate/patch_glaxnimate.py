@@ -161,6 +161,19 @@ endif()""",
         1,
     )
 
+    install_anchor = "install(TARGETS ${PROJECT_SLUG}_mobile)"
+    if install_anchor in text:
+        text = text.replace(
+            install_anchor,
+            """install(TARGETS ${PROJECT_SLUG}_mobile
+    RUNTIME DESTINATION bin
+    LIBRARY DESTINATION lib
+)""",
+            1,
+        )
+    else:
+        print("warning: src/android/CMakeLists.txt install(TARGETS) anchor not found")
+
     ecm_anchor = "    ecm_add_android_apk(${PROJECT_SLUG}_mobile ANDROID_DIR ${CMAKE_CURRENT_SOURCE_DIR}/android)"
     if ecm_anchor in text:
         text = text.replace(
