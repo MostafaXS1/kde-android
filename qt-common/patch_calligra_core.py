@@ -103,6 +103,27 @@ endif()
         "# CALLIGRA_ANDROID_DEFER",
     )
 
+    # Calligra unconditionally calls ecm_add_test() in several filter subdirs
+    # (e.g. filters/sheets/xlsx) even with BUILD_TESTING=OFF; make them no-ops
+    # on Android so Qt6::Test is not required and cross test binaries are not
+    # generated.
+    replace_exact(
+        p,
+        "include(ECMAddTests)\n",
+        '''include(ECMAddTests)
+
+# CALLIGRA_ANDROID_NO_TESTS
+if(ANDROID)
+    function(ecm_add_test)
+    endfunction()
+    function(ecm_add_tests)
+    endfunction()
+endif()
+''',
+        "root Android no-op ecm_add_test macros",
+        "# CALLIGRA_ANDROID_NO_TESTS",
+    )
+
     replace_exact(
         p,
         '''find_package(KF6 ${REQUIRED_KF6_VERSION} REQUIRED
