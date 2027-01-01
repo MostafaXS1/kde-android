@@ -26,6 +26,7 @@ class KateLinuxSetupDialog : public QDialog
 public:
     explicit KateLinuxSetupDialog(QWidget *parent = nullptr, bool firstRun = false);
     ~KateLinuxSetupDialog() override;
+    void reject() override;
 
 private Q_SLOTS:
     void refreshStatus();
@@ -38,6 +39,7 @@ private:
     void runQuickCommand();
 
     bool m_firstRun = false;
+    bool m_closedMarked = false;
     bool m_initializing = true;
     QString m_lastProotLog;
 

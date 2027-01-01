@@ -335,6 +335,7 @@ void KateLinuxSetupDialog::buildUi(bool firstRun)
     m_btnClose = new QPushButton(QStringLiteral("Close"), this);
     m_btnClose->setDefault(true);
     connect(m_btnClose, &QPushButton::clicked, this, [this]() {
+        m_closedMarked = true;
         if (m_neverAskBox && m_neverAskBox->isChecked()) {
             kate_android::handleAction(QStringLiteral("never_ask"));
         } else {
@@ -346,6 +347,15 @@ void KateLinuxSetupDialog::buildUi(bool firstRun)
     root->addLayout(footer);
 
     resize(620, 580);
+}
+
+void KateLinuxSetupDialog::reject()
+{
+    if (!m_closedMarked) {
+        m_closedMarked = true;
+        kate_android::handleAction(QStringLiteral("mark_first_run_shown"));
+    }
+    QDialog::reject();
 }
 
 void KateLinuxSetupDialog::updateDistroPreview()
