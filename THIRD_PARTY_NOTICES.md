@@ -1,8 +1,8 @@
 # Third-Party Notices & License Attribution
 
-**kdenlive-android** is an **unofficial** community Android port and build system for KDE Kdenlive (`com.anything.kdenlive`). It is not affiliated with, sponsored by, or endorsed by KDE e.V. or the Kdenlive team.
+**kdenlive-android** is an **unofficial** community Android port and build system for KDE Kdenlive (`com.anything.kdenlive`) and KDE Glaxnimate (`com.anything.glaxnimate`). It is not affiliated with, sponsored by, or endorsed by KDE e.V. or the upstream teams.
 
-The build scripts and adapter code in this repository are licensed under the MIT License (see [LICENSE](LICENSE)). The compiled APK distributes combined work under **GPL-3.0-or-later** due to GPLv3/GPLv2+ upstream components listed below.
+The build scripts and adapter code in this repository are licensed under the MIT License (see [LICENSE](LICENSE)). The compiled APKs distribute combined work under **GPL-3.0-or-later** due to GPLv3/GPLv2+ upstream components listed below.
 
 ## Corresponding Source
 
@@ -10,6 +10,7 @@ All build scripts, patches, and exact dependency versions used to produce the AP
 - Repository: https://github.com/MostafaXS1/kdenlive-android
 - Build driver: `qt-common/build-qt-app.sh` and `qt-common/build_*.sh`
 - Kdenlive patches: `adapters/kdenlive/patch_kdenlive.py`, `adapters/kdenlive/android_render.h`, `qt-common/plasma_android.h`
+- Glaxnimate patches: `adapters/glaxnimate/patch_glaxnimate.py`, `qt-common/plasma_android.h`
 - MLT patches: `qt-common/patch_mlt.py`
 
 ## Bundled Upstream Components
@@ -26,6 +27,9 @@ All build scripts, patches, and exact dependency versions used to produce the AP
 | **Rubber Band** (`v4.0.0`) | GPL-2.0-or-later | https://github.com/breakfastquay/rubberband |
 | **FFTW3** (`3.3.10`) | GPL-2.0-or-later | https://www.fftw.org/ |
 | **Glaxnimate** | GPL-3.0-or-later | https://invent.kde.org/graphics/glaxnimate |
+| **ThorVG** (bundled with Glaxnimate) | MIT | https://github.com/thorvg/thorvg |
+| **Potrace** (`1.16`, bundled with Glaxnimate) | GPL-2.0-or-later | https://potrace.sourceforge.net/ |
+| **KDE Breeze Icons** (`v6.33.0`) | LGPL-3.0-or-later | https://invent.kde.org/frameworks/breeze-icons |
 | **libvpx** (`1.15.2`) | BSD-3-Clause | https://github.com/webmproject/libvpx |
 | **SVT-AV1** (`v2.3.0`) | BSD-3-Clause-Clear | https://github.com/AOMediaCodec/SVT-AV1 |
 | **libmp3lame** (`3.100`) | LGPL-2.1-or-later | https://lame.sourceforge.io/ |

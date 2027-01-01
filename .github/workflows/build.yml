@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       apps:
-        description: 'Apps to build (comma or space separated, e.g. "kdenlive"; or "all")'
+        description: 'Apps to build (comma or space separated, e.g. "kdenlive, glaxnimate"; or "all")'
         required: false
         default: 'all'
         type: string
@@ -33,12 +33,12 @@ on:
         default: ''
         type: string
       version_name:
-        description: 'Override Android versionName (default: 27.03.70-android-unofficial)'
+        description: 'Override Android versionName (default: per-app base + "-android-unofficial")'
         required: false
         default: ''
         type: string
       version_code:
-        description: 'Override Android versionCode (default: 270370 + run_number)'
+        description: 'Override Android versionCode (default: per-app base + run_number)'
         required: false
         default: ''
         type: string
@@ -80,6 +80,7 @@ jobs:
           # Implemented Qt/KF6 adapters (add new app names here as each adapter lands)
           ALL_APPS = [
               "kdenlive",
+              "glaxnimate",
           ]
 
           event = os.environ.get("EVENT_NAME", "")
@@ -247,22 +248,33 @@ jobs:
         env:
           INPUT_VERSION_NAME: ${{ inputs.version_name }}
           INPUT_VERSION_CODE: ${{ inputs.version_code }}
+          APP_NAME: ${{ matrix.app }}
           GITHUB_REF: ${{ github.ref }}
           GITHUB_REF_NAME: ${{ github.ref_name }}
         run: |
           set -euo pipefail
+          case "$APP_NAME" in
+            glaxnimate)
+              BASE_VERSION="0.6.70"
+              BASE_CODE="670"
+              ;;
+            *)
+              BASE_VERSION="27.03.70"
+              BASE_CODE="270370"
+              ;;
+          esac
           if [[ -n "$INPUT_VERSION_NAME" ]]; then
             VER_NAME="$INPUT_VERSION_NAME"
           elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             TAG="${GITHUB_REF_NAME#v}"
-            VER_NAME="27.03.70-android-${TAG}-unofficial"
+            VER_NAME="${BASE_VERSION}-android-${TAG}-unofficial"
           else
-            VER_NAME="27.03.70-android-unofficial"
+            VER_NAME="${BASE_VERSION}-android-unofficial"
           fi
           if [[ -n "$INPUT_VERSION_CODE" ]]; then
             VER_CODE="$INPUT_VERSION_CODE"
           else
-            VER_CODE="$((270370 + GITHUB_RUN_NUMBER))"
+            VER_CODE="$((BASE_CODE + GITHUB_RUN_NUMBER))"
           fi
           echo "version_name=$VER_NAME" >> "$GITHUB_OUTPUT"
           echo "version_code=$VER_CODE" >> "$GITHUB_OUTPUT"
@@ -273,7 +285,7 @@ jobs:
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .kdenlive-cache/${{ matrix.abi }}
-          key: kdenlive-android-deps-v8-${{ matrix.abi }}-qt611-${{ hashFiles('qt-common/*.sh', 'qt-common/patch_mlt.py', 'qt-common/craft.ini', 'adapters/kdenlive/app.conf', 'adapters/kdenlive/craft.ini') }}
+          key: kdenlive-android-deps-v8-${{ matrix.abi }}-qt611-${{ hashFiles('qt-common/*.sh', 'qt-common/patch_mlt.py', 'qt-common/craft.ini', 'adapters/*/app.conf', 'adapters/*/craft.ini') }}
           restore-keys: |
             kdenlive-android-deps-v8-${{ matrix.abi }}-qt611-
             kdenlive-android-deps-v7-${{ matrix.abi }}-qt611-
@@ -333,7 +345,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p ".kdenlive-cache/${ABI}" output logs
-          chmod +x build.sh qt-common/*.sh qt-common/*.py adapters/kdenlive/*.sh adapters/kdenlive/*.py
+          chmod +x build.sh qt-common/*.sh qt-common/*.py adapters/*/*.sh adapters/*/*.py
           rm -f output/*.apk output/*.tmp output/SHA256SUMS.txt
           docker run --rm --user root \
             -v "$GITHUB_WORKSPACE:/ws" \
@@ -488,23 +500,27 @@ jobs:
             exit 1
           fi
           cat > dist/RELEASE_NOTES.md <<EOF
-          **Unofficial** community Android (separate \`arm64-v8a\` and \`x86_64\` APKs, minSdk 28) build of KDE Kdenlive (\`com.anything.kdenlive\`). Not affiliated with or endorsed by KDE.
+          **Unofficial** community Android builds (separate \`arm64-v8a\` and \`x86_64\` APKs, minSdk 28) of KDE **Kdenlive** (\`com.anything.kdenlive\`) and **Glaxnimate** (\`com.anything.glaxnimate\`), built on shared Qt6/KF6 android-anything infrastructure. Not affiliated with or endorsed by KDE.
 
-          ### Highlights
-          - Native KDE **Breeze 6 \`QStyle\`** (1:1 desktop menu/context-menu spacing)
-          - In-process Breeze/KWin 6-styled popup window manager (\`PlasmaPopupWM\`)
-          - Hardware \`MediaCodec\` (\`h264\`, \`hevc\`, \`vp8\`, \`vp9\`, \`av1\`) + bundled software codecs (\`libx264\`, \`libx265\`, \`libvpx\`, \`libsvtav1\`, \`libmp3lame\`, \`libvorbis\`, \`libopus\`, \`libtheora\`)
-          - MLT 7.42.0 with \`vid.stab\`, \`rubberband\`, \`fftw3\`, \`glaxnimate\`, and Frei0r plugins (including Cairo)
-          - Built-in \`ffmpeg\`, \`ffprobe\`, and \`ffplay\` (\`SDL2\`)
-          - Signed with persistent release key (\`com.anything.kdenlive\`) for in-place updates
+          ### Included APKs
+          - **Kdenlive** (\`kdenlive-arm64-v8a.apk\`, \`kdenlive-x86_64.apk\`):
+            - Native KDE **Breeze 6 \`QStyle\`** (1:1 desktop menu/context-menu spacing) + in-process Breeze/KWin 6-styled popup window manager (\`PlasmaPopupWM\`)
+            - Hardware \`MediaCodec\` (\`h264\`, \`hevc\`, \`vp8\`, \`vp9\`, \`av1\`) + bundled software codecs (\`libx264\`, \`libx265\`, \`libvpx\`, \`libsvtav1\`, \`libmp3lame\`, \`libvorbis\`, \`libopus\`, \`libtheora\`)
+            - MLT 7.42.0 with \`vid.stab\`, \`rubberband\`, \`fftw3\`, \`glaxnimate\`, and Frei0r plugins (including Cairo)
+            - Built-in \`ffmpeg\`, \`ffprobe\`, and \`ffplay\` (\`SDL2\`)
+          - **Glaxnimate** (\`glaxnimate-arm64-v8a.apk\`, \`glaxnimate-x86_64.apk\`):
+            - Mobile vector animation editor (Lottie JSON, TGS, SVG/SVGZ, RAWR, AVD, AEP, Rive, raster/spritesheet)
+            - Native **ThorVG** renderer, bundled **Potrace** bitmap tracing, **FFmpeg** video/GIF/WebP export, **Cairo** PDF/PostScript formats, bundled palettes/templates/emoji, Breeze Dark icons & native Breeze 6 \`QStyle\`
+          - Both apps are signed with the shared persistent release key for in-place updates.
 
           ### Limitations & Notes
-          - Separate per-ABI APKs (\`kdenlive-arm64-v8a.apk\` and \`kdenlive-x86_64.apk\`); no universal APK is produced. Vendor desktop GPU encoders (\`NVENC\`/\`AMF\`/\`QSV\`/\`VAAPI\`/\`VideoToolBox\`) do not exist on Android.
+          - Separate per-ABI APKs (\`*-arm64-v8a.apk\` and \`*-x86_64.apk\`); no universal APK is produced. Vendor desktop GPU encoders (\`NVENC\`/\`AMF\`/\`QSV\`/\`VAAPI\`/\`VideoToolBox\`) do not exist on Android.
           - Real KDE KWin 6 cannot run in-process on Android; \`PlasmaPopupWM\` provides Breeze/KWin 6-styled window chrome.
-          - Optional effect families not bundled: \`ladspa\`, \`sox\`, \`bigsh0t\`, \`gavl\`, \`opencv\`, \`movit\`.
+          - Glaxnimate Python scripting (CPython/pybind11) is disabled on Android; all native C++ formats and tools are enabled.
+          - Optional Kdenlive effect families not bundled: \`ladspa\`, \`sox\`, \`bigsh0t\`, \`gavl\`, \`opencv\`, \`movit\`.
 
           ### License & Source Availability (GPLv3)
-          These APKs include GPLv2+/GPLv3/LGPL components (Kdenlive, FFmpeg \`--enable-gpl --enable-version3\`, \`libx264\`, \`libx265\`, \`vid.stab\`, Frei0r, Rubber Band, FFTW3, MLT, KDE Breeze/KF6/Qt6).
+          These APKs include GPLv2+/GPLv3/LGPL components (Kdenlive, Glaxnimate, FFmpeg \`--enable-gpl --enable-version3\`, \`libx264\`, \`libx265\`, \`vid.stab\`, Frei0r, Rubber Band, FFTW3, MLT, Potrace, KDE Breeze/KF6/Qt6).
           See attached \`THIRD_PARTY_NOTICES.md\` and the full build scripts in this repository tag (\`${TAG}\`).
 
           ### Checksums
@@ -516,7 +532,7 @@ jobs:
             gh release upload "$TAG" dist/*.apk dist/SHA256SUMS.txt dist/THIRD_PARTY_NOTICES.md --clobber
           else
             gh release create "$TAG" dist/*.apk dist/SHA256SUMS.txt dist/THIRD_PARTY_NOTICES.md \
-              --title "Kdenlive Android ${TAG} (Unofficial)" \
+              --title "Android Qt/KF6 Apps ${TAG} (Unofficial)" \
               --notes-file dist/RELEASE_NOTES.md \
               --target "${GITHUB_SHA}"
           fi

@@ -1,5 +1,15 @@
 #pragma once
 
+#ifndef PLASMA_ANDROID_JNI_CLASS
+#define PLASMA_ANDROID_JNI_CLASS "com/anything/kdenlive/KdenliveActivity"
+#endif
+#ifndef PLASMA_ANDROID_NATIVE_HANDLE_BACK_SYMBOL
+#define PLASMA_ANDROID_NATIVE_HANDLE_BACK_SYMBOL Java_com_anything_kdenlive_KdenliveActivity_nativeHandleBack
+#endif
+#ifndef PLASMA_ANDROID_APP_TITLE
+#define PLASMA_ANDROID_APP_TITLE "Kdenlive"
+#endif
+
 // KDE Plasma 6 (Breeze Dark) styling + lightweight in-app popup window manager for Kdenlive on Android.
 //
 // On Android, Qt's QAndroidPlatformWindow has no desktop window manager: QDialogs and popups open
@@ -94,7 +104,7 @@ inline bool getImmersiveEnabled()
 {
 #ifdef Q_OS_ANDROID
     return QJniObject::callStaticMethod<jboolean>(
-        "com/anything/kdenlive/KdenliveActivity", "isImmersiveEnabled", "()Z");
+        PLASMA_ANDROID_JNI_CLASS, "isImmersiveEnabled", "()Z");
 #else
     return true;
 #endif
@@ -104,7 +114,7 @@ inline void setImmersiveEnabled(bool enabled, QWidget *mainWin = nullptr)
 {
 #ifdef Q_OS_ANDROID
     QJniObject::callStaticMethod<void>(
-        "com/anything/kdenlive/KdenliveActivity", "setImmersiveEnabled", "(Z)V", jboolean(enabled));
+        PLASMA_ANDROID_JNI_CLASS, "setImmersiveEnabled", "(Z)V", jboolean(enabled));
 #endif
     if (mainWin && mainWin->isWindow()) {
         const Qt::WindowStates st = mainWin->windowState();
@@ -120,7 +130,7 @@ inline int getLongPressMs()
 {
 #ifdef Q_OS_ANDROID
     const int v = QJniObject::callStaticMethod<jint>(
-        "com/anything/kdenlive/KdenliveActivity", "getLongPressMs", "()I");
+        PLASMA_ANDROID_JNI_CLASS, "getLongPressMs", "()I");
     return qBound(kMinLongPressMs, v, kMaxLongPressMs);
 #else
     QFile f(longPressFilePath());
@@ -140,7 +150,7 @@ inline void setLongPressMs(int ms)
     const int clamped = qBound(kMinLongPressMs, ms, kMaxLongPressMs);
 #ifdef Q_OS_ANDROID
     QJniObject::callStaticMethod<void>(
-        "com/anything/kdenlive/KdenliveActivity", "setLongPressMs", "(I)V", jint(clamped));
+        PLASMA_ANDROID_JNI_CLASS, "setLongPressMs", "(I)V", jint(clamped));
 #endif
     const QString path = longPressFilePath();
     if (!path.isEmpty()) {
@@ -155,7 +165,7 @@ inline void triggerLongPressHaptic()
 {
 #ifdef Q_OS_ANDROID
     QJniObject::callStaticMethod<void>(
-        "com/anything/kdenlive/KdenliveActivity", "performLongPressHaptic", "()V");
+        PLASMA_ANDROID_JNI_CLASS, "performLongPressHaptic", "()V");
 #endif
 }
 
@@ -232,7 +242,7 @@ inline void reapplyImmersiveModeDelayed()
 {
 #ifdef Q_OS_ANDROID
     QJniObject::callStaticMethod<void>(
-        "com/anything/kdenlive/KdenliveActivity", "reapplyImmersiveMode", "()V");
+        PLASMA_ANDROID_JNI_CLASS, "reapplyImmersiveMode", "()V");
 #endif
 }
 
@@ -1522,7 +1532,7 @@ private:
         if (!t.isEmpty()) {
             return t;
         }
-        return isFileDlg ? QStringLiteral("Add Clip") : QStringLiteral("Kdenlive");
+        return isFileDlg ? QStringLiteral("Add Clip") : QStringLiteral(PLASMA_ANDROID_APP_TITLE);
     }
 
     void setResizeHandlesVisible(bool visible)
@@ -2257,9 +2267,11 @@ inline void setupPlasmaAndPopupWM(QApplication &app)
 
 } // namespace kdenlive_android
 
-#ifdef Q_OS_ANDROID
+namespace plasma_android = kdenlive_android;
+
+#if defined(Q_OS_ANDROID) && !defined(PLASMA_ANDROID_NO_JNI_BACK)
 extern "C" JNIEXPORT jboolean JNICALL
-Java_com_anything_kdenlive_KdenliveActivity_nativeHandleBack(JNIEnv *, jclass)
+PLASMA_ANDROID_NATIVE_HANDLE_BACK_SYMBOL(JNIEnv *, jclass)
 {
     if (!kdenlive_android::g_hasModalOrPopup().load()) {
         // Android 16 may deliver OnBackInvokedCallback right after Qt's Key_Back closed a dialog.

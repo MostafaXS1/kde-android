@@ -48,7 +48,7 @@ class QtWindowInsetsController
     @UsedFromNativeCode
     static void showNormal(Activity activity)
     {
-        if (com.anything.kdenlive.KdenliveActivity.isImmersiveEnabled())
+        if (@@PLASMA_ANDROID_ACTIVITY_CLASS@@.isImmersiveEnabled())
             return;
         Window window = activity.getWindow();
         if (window == null)
@@ -121,7 +121,7 @@ class QtWindowInsetsController
     @UsedFromNativeCode
     static void showExpanded(Activity activity)
     {
-        if (com.anything.kdenlive.KdenliveActivity.isImmersiveEnabled())
+        if (@@PLASMA_ANDROID_ACTIVITY_CLASS@@.isImmersiveEnabled())
             return;
         Window window = activity.getWindow();
         if (window == null)

@@ -26,12 +26,18 @@ ANDROID_ABI="$ABI"
 
 APP_NAME="${APP_NAME:-$APP}"
 APP_TITLE="${APP_TITLE:-$APP_NAME}"
+APP_ID="${APP_ID:-com.anything.${APP_NAME}}"
 ANDROID_PKG_DIR="${ANDROID_PKG_DIR:-android-${APP_NAME}}"
 APK_FILENAME="${APK_FILENAME:-${APP_NAME}-${ANDROID_ABI}.apk}"
 MAIN_TARGET="${MAIN_TARGET:-$APP_NAME}"
 BUILD_TARGETS="${BUILD_TARGETS:-$MAIN_TARGET}"
 KEYSTORE_ENV_PREFIX="${KEYSTORE_ENV_PREFIX:-$(echo "$APP_NAME" | tr '[:lower:]-' '[:upper:]_')}"
 QT_FEATURES="${QT_FEATURES:-breeze_icons breeze_style kddw kf6_extra}"
+ACTIVITY_CLASS="${ACTIVITY_CLASS:-}"
+if [[ -z "$ACTIVITY_CLASS" ]]; then
+    ACTIVITY_CLASS="$(python3 -c 'import sys; s=sys.argv[1]; print(s[:1].upper() + s[1:] + "Activity")' "$APP_NAME")"
+fi
+ACTIVITY_FQCN="${APP_ID}.${ACTIVITY_CLASS}"
 
 CACHE_DIR="${CACHE_DIR:-$WS/.kdenlive-cache/$ANDROID_ABI}"
 WORK_DIR="${WORK_DIR:-/tmp/${APP_NAME}-work-${ANDROID_ABI}}"
@@ -333,23 +339,38 @@ if [[ -f "$APP_SRC/data/pics/splash-background.webp" ]]; then
     fi
 fi
 
-# Signing keystore
+# Signing keystore (per-app <APP>_KEYSTORE_* -> shared KDENLIVE_KEYSTORE_* -> APP_KEYSTORE_* -> KEYSTORE_*)
+resolve_signing_var() {
+    shift
+    local v
+    for v in "$@"; do
+        if [[ -n "${!v:-}" ]]; then
+            printf '%s' "${!v}"
+            return 0
+        fi
+    done
+    return 0
+}
 KS_B64_VAR="${KEYSTORE_ENV_PREFIX}_KEYSTORE_BASE64"
 KS_PASS_VAR="${KEYSTORE_ENV_PREFIX}_KEYSTORE_PASSWORD"
 KS_ALIAS_VAR="${KEYSTORE_ENV_PREFIX}_KEY_ALIAS"
 KS_KEY_PASS_VAR="${KEYSTORE_ENV_PREFIX}_KEY_PASSWORD"
+KS_B64="$(resolve_signing_var KEYSTORE_BASE64 "$KS_B64_VAR" KDENLIVE_KEYSTORE_BASE64 APP_KEYSTORE_BASE64 KEYSTORE_BASE64)"
+KS_PASS="$(resolve_signing_var KEYSTORE_PASSWORD "$KS_PASS_VAR" KDENLIVE_KEYSTORE_PASSWORD APP_KEYSTORE_PASSWORD KEYSTORE_PASSWORD)"
+KS_ALIAS="$(resolve_signing_var KEY_ALIAS "$KS_ALIAS_VAR" KDENLIVE_KEY_ALIAS APP_KEY_ALIAS KEY_ALIAS)"
+KS_KEY_PASS="$(resolve_signing_var KEY_PASSWORD "$KS_KEY_PASS_VAR" KDENLIVE_KEY_PASSWORD APP_KEYSTORE_KEY_PASSWORD APP_KEY_PASSWORD KEY_PASSWORD)"
 KEYSTORE="$WORK_DIR/${APP_NAME}-ci.jks"
-if [[ -n "${!KS_B64_VAR:-}" ]]; then
-    echo "${!KS_B64_VAR}" | base64 -d > "$KEYSTORE"
-    KEY_PASS="${!KS_PASS_VAR:-android}"
-    KEY_ALIAS="${!KS_ALIAS_VAR:-${APP_NAME}android}"
-    KEY_ENTRY_PASS="${!KS_KEY_PASS_VAR:-$KEY_PASS}"
+if [[ -n "$KS_B64" ]]; then
+    printf '%s' "$KS_B64" | base64 -d > "$KEYSTORE"
+    KEY_PASS="${KS_PASS:-android}"
+    KEY_ALIAS="${KS_ALIAS:-${APP_NAME}android}"
+    KEY_ENTRY_PASS="${KS_KEY_PASS:-$KEY_PASS}"
     echo "Using persistent release signing keystore (alias=$KEY_ALIAS)"
 else
     KEY_PASS="android"
     KEY_ENTRY_PASS="$KEY_PASS"
     KEY_ALIAS="${APP_NAME}android"
-    echo "WARNING: ${KS_B64_VAR} not set; generating ephemeral CI keystore (in-place upgrades will NOT work!)" >&2
+    echo "WARNING: ${KS_B64_VAR} (and fallbacks) not set; generating ephemeral CI keystore (in-place upgrades will NOT work!)" >&2
     keytool -genkeypair -v -keystore "$KEYSTORE" -storepass "$KEY_PASS" -keypass "$KEY_ENTRY_PASS" \
         -alias "$KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 3650 \
         -dname "CN=${APP_TITLE} Android CI,O=${APP_NAME}-android,C=US"
@@ -357,16 +378,30 @@ fi
 keytool -list -keystore "$KEYSTORE" -storepass "$KEY_PASS" -alias "$KEY_ALIAS" | grep -E "SHA-256|SHA256|Certificate fingerprint|Valid from" || true
 
 # Export paths expected by adapters/<app>/android/build.gradle (kdenlive-compatible + generic)
+export APP_KEYSTORE="$KEYSTORE"
+export APP_KEYSTORE_PASSWORD="$KEY_PASS"
+export APP_KEY_ALIAS="$KEY_ALIAS"
+export APP_KEY_PASSWORD="$KEY_ENTRY_PASS"
+export APP_INSTALL_PREFIX="$APP_INSTALL"
 export KDENLIVE_KEYSTORE="$KEYSTORE"
 export KDENLIVE_KEYSTORE_PASSWORD="$KEY_PASS"
 export KDENLIVE_KEY_ALIAS="$KEY_ALIAS"
 export KDENLIVE_KEY_PASSWORD="$KEY_ENTRY_PASS"
 export KDENLIVE_INSTALL_PREFIX="$APP_INSTALL"
+export EXTRA_MEDIA_PREFIX="$EXTRA_MEDIA_PREFIX"
 export "${KEYSTORE_ENV_PREFIX}_KEYSTORE=$KEYSTORE"
 export "${KEYSTORE_ENV_PREFIX}_KEYSTORE_PASSWORD=$KEY_PASS"
 export "${KEYSTORE_ENV_PREFIX}_KEY_ALIAS=$KEY_ALIAS"
 export "${KEYSTORE_ENV_PREFIX}_KEY_PASSWORD=$KEY_ENTRY_PASS"
 export "${KEYSTORE_ENV_PREFIX}_INSTALL_PREFIX=$APP_INSTALL"
+if [[ -n "${KDENLIVE_VERSION_NAME:-}" ]]; then
+    export APP_VERSION_NAME="$KDENLIVE_VERSION_NAME"
+    export "${KEYSTORE_ENV_PREFIX}_VERSION_NAME=$KDENLIVE_VERSION_NAME"
+fi
+if [[ -n "${KDENLIVE_VERSION_CODE:-}" ]]; then
+    export APP_VERSION_CODE="$KDENLIVE_VERSION_CODE"
+    export "${KEYSTORE_ENV_PREFIX}_VERSION_CODE=$KDENLIVE_VERSION_CODE"
+fi
 export MLT_INSTALL_PREFIX="$MLT_PREFIX"
 export FFMPEG_INSTALL_PREFIX="$FFMPEG_PREFIX"
 export KDDW_INSTALL_PREFIX="$KDDW_PREFIX"
@@ -435,7 +470,7 @@ echo "=== Configure $APP_TITLE ==="
     "${FFMPEG_CMAKE_ARGS[@]}" \
     -DQT_HOST_PATH="$QT_HOST_PATH" \
     -DKF6_HOST_TOOLING="$KF6_HOST_TOOLING" \
-    "${EXTRA_CMAKE_ARGS[@]}" \
+    ${EXTRA_CMAKE_ARGS[@]+"${EXTRA_CMAKE_ARGS[@]}"} \
     -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-z,max-page-size=16384"
 
 echo "=== Build & Install $APP_TITLE ($BUILD_TARGETS) ==="
@@ -554,13 +589,13 @@ else
 fi
 
 # Standalone SDLAudioManager.java
-if [[ -f "$SDL2_PREFIX/java/org/libsdl/app/SDLAudioManager.java" ]]; then
+if has_feature sdl2 && [[ -f "$SDL2_PREFIX/java/org/libsdl/app/SDLAudioManager.java" ]]; then
     mkdir -p "$PKG_DIR/src/org/libsdl/app"
     cp -f "$SDL2_PREFIX/java/org/libsdl/app/SDLAudioManager.java" "$PKG_DIR/src/org/libsdl/app/SDLAudioManager.java"
 fi
 
 # Deduplicated Breeze Dark icon bundle (.rcc)
-if [[ -f "$BREEZE_PREFIX/breeze-icons-dark.rcc" ]]; then
+if has_feature breeze_icons && [[ -f "$BREEZE_PREFIX/breeze-icons-dark.rcc" ]]; then
     mkdir -p "$PKG_DIR/assets/icons/breeze"
     rm -f "$PKG_DIR/assets/icons/breeze/breeze-icons.rcc"
     cp -f "$BREEZE_PREFIX/breeze-icons-dark.rcc" "$PKG_DIR/assets/icons/breeze/breeze-icons-dark.rcc"
@@ -568,10 +603,13 @@ fi
 
 echo "=== Collecting transitive runtime libs from CRAFT_ROOT ==="
 READELF="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
-python3 - "$READELF" "$CRAFT_ROOT/lib" "$LIBS_DIR" \
-    "$APP_INSTALL/bin" "$MLT_PREFIX/lib" "$MLT_PREFIX/lib/mlt-7" \
-    "$FFMPEG_PREFIX/lib" "$KDDW_PREFIX/lib" "$KF6_EXTRA_PREFIX/lib" "$SDL2_PREFIX/lib" \
-    "$BREEZE_STYLE_PREFIX/plugins/styles" <<'PY'
+RUNTIME_LIB_ROOTS=("$APP_INSTALL/bin" "$APP_INSTALL/lib" "$BREEZE_STYLE_PREFIX/plugins/styles")
+if has_feature kddw; then RUNTIME_LIB_ROOTS+=("$KDDW_PREFIX/lib"); fi
+if has_feature kf6_extra; then RUNTIME_LIB_ROOTS+=("$KF6_EXTRA_PREFIX/lib"); fi
+if has_feature sdl2; then RUNTIME_LIB_ROOTS+=("$SDL2_PREFIX/lib"); fi
+if has_feature codecs; then RUNTIME_LIB_ROOTS+=("$FFMPEG_PREFIX/lib"); fi
+if has_feature mlt; then RUNTIME_LIB_ROOTS+=("$MLT_PREFIX/lib" "$MLT_PREFIX/lib/mlt-7"); fi
+python3 - "$READELF" "$CRAFT_ROOT/lib" "$LIBS_DIR" "${RUNTIME_LIB_ROOTS[@]}" <<'PY'
 from pathlib import Path
 import re, shutil, subprocess, sys
 
@@ -592,7 +630,13 @@ def needed(path: Path) -> list[str]:
     out = subprocess.check_output([readelf, "-d", str(path)], text=True, stderr=subprocess.DEVNULL)
     return re.findall(r"Shared library: \[([^\]]+)\]", out)
 
-queue = [f for r in roots for f in r.glob("*.so")] + list(dest_dir.glob("*.so"))
+queue = []
+for r in roots:
+    if r.name == "bin":
+        queue.extend(f for f in r.iterdir() if f.is_file())
+    else:
+        queue.extend(r.glob("*.so"))
+queue.extend(dest_dir.glob("*.so"))
 seen = {f.resolve() for f in queue}
 copied, missing = [], set()
 while queue:
@@ -622,11 +666,13 @@ if missing:
 PY
 
 # Bundle KDE QML modules
-mkdir -p "$PKG_DIR/assets/qml/org/kde"
-for qroot in "$CRAFT_ROOT/qml/org/kde" "$KF6_EXTRA_PREFIX/qml/org/kde" "$CRAFT_ROOT/lib/qml/org/kde" "$KF6_EXTRA_PREFIX/lib/qml/org/kde"; do
-    [[ -d "$qroot" ]] && cp -a "$qroot/." "$PKG_DIR/assets/qml/org/kde/"
-done
-find "$PKG_DIR/assets/qml/org/kde" -name '*.so' -exec cp -f {} "$LIBS_DIR/" \; -delete 2>/dev/null || true
+if has_feature kf6_extra; then
+    mkdir -p "$PKG_DIR/assets/qml/org/kde"
+    for qroot in "$CRAFT_ROOT/qml/org/kde" "$KF6_EXTRA_PREFIX/qml/org/kde" "$CRAFT_ROOT/lib/qml/org/kde" "$KF6_EXTRA_PREFIX/lib/qml/org/kde"; do
+        [[ -d "$qroot" ]] && cp -a "$qroot/." "$PKG_DIR/assets/qml/org/kde/"
+    done
+    find "$PKG_DIR/assets/qml/org/kde" -name '*.so' -exec cp -f {} "$LIBS_DIR/" \; -delete 2>/dev/null || true
+fi
 
 # Strip DWARF debug info
 LLVM_STRIP="$(find "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt" -name llvm-strip \( -type f -o -type l \) 2>/dev/null | head -n 1 || true)"
@@ -648,7 +694,22 @@ strip_so_dir "$LIBS_DIR"
 echo "=== Package APK via Qt androiddeployqt / Gradle ==="
 cmake --build "$APP_BUILD" --target "${MAIN_TARGET}_prepare_apk_dir"
 DEPLOY_JSON="$APP_BUILD/src/android-${MAIN_TARGET}-deployment-settings.json"
-if [[ -f "$DEPLOY_JSON" ]]; then
+if [[ ! -f "$DEPLOY_JSON" ]]; then
+    DEPLOY_JSON="$(find "$APP_BUILD" -maxdepth 5 -type f \( -name "android-*${MAIN_TARGET}*-deployment-settings.json" -o -name "*${MAIN_TARGET}*-deployment-settings.json" \) | head -n 1 || true)"
+fi
+[[ -n "$DEPLOY_JSON" && -f "$DEPLOY_JSON" ]] || { echo "ERROR: Deployment settings JSON for $MAIN_TARGET not found under $APP_BUILD" >&2; exit 1; }
+ANDROID_BUILD_DIR="$APP_BUILD/src/android-build"
+if [[ ! -d "$ANDROID_BUILD_DIR" ]]; then
+    CAND_ABD="$(find "$APP_BUILD" -maxdepth 5 -type d -name "android-build" | head -n 1 || true)"
+    if [[ -n "$CAND_ABD" ]]; then
+        ANDROID_BUILD_DIR="$CAND_ABD"
+    else
+        ANDROID_BUILD_DIR="$(dirname "$DEPLOY_JSON")/android-build"
+    fi
+fi
+echo "Deployment JSON: $DEPLOY_JSON"
+echo "Android build dir: $ANDROID_BUILD_DIR"
+if has_feature kf6_extra && [[ -f "$DEPLOY_JSON" ]]; then
     python3 - "$DEPLOY_JSON" "$CRAFT_ROOT/qml" "$KF6_EXTRA_PREFIX/qml" "$CRAFT_ROOT/lib/qml" "$KF6_EXTRA_PREFIX/lib/qml" <<'PY'
 from pathlib import Path
 import json, sys
@@ -663,27 +724,33 @@ p.write_text(json.dumps(data, indent=3), encoding="utf-8")
 PY
 fi
 
-if [[ ! -f "$APP_BUILD/src/android-build/libs/$ANDROID_ABI/lib${MAIN_TARGET}_${ANDROID_ABI}.so" ]]; then
+if [[ ! -f "$ANDROID_BUILD_DIR/libs/$ANDROID_ABI/lib${MAIN_TARGET}_${ANDROID_ABI}.so" ]]; then
     FOUND_BIN="$(find "$APP_BUILD" "$APP_INSTALL" -name "*${MAIN_TARGET}_${ANDROID_ABI}.so" | head -n 1 || true)"
     if [[ -n "$FOUND_BIN" ]]; then
-        mkdir -p "$APP_BUILD/src/android-build/libs/$ANDROID_ABI"
-        cp -f "$FOUND_BIN" "$APP_BUILD/src/android-build/libs/$ANDROID_ABI/lib${MAIN_TARGET}_${ANDROID_ABI}.so"
+        mkdir -p "$ANDROID_BUILD_DIR/libs/$ANDROID_ABI"
+        cp -f "$FOUND_BIN" "$ANDROID_BUILD_DIR/libs/$ANDROID_ABI/lib${MAIN_TARGET}_${ANDROID_ABI}.so"
     fi
 fi
-strip_so_dir "$APP_BUILD/src/android-build/libs/$ANDROID_ABI"
-for extra_lib in "libKF6ConfigQml_${ANDROID_ABI}.so" "libKF6I18nLocaleData_${ANDROID_ABI}.so"; do
-    if [[ ! -f "$APP_BUILD/src/android-build/libs/$ANDROID_ABI/$extra_lib" && -f "$CRAFT_ROOT/lib/$extra_lib" ]]; then
-        cp -f "$CRAFT_ROOT/lib/$extra_lib" "$APP_BUILD/src/android-build/libs/$ANDROID_ABI/$extra_lib"
-        [[ -n "$LLVM_STRIP" && -x "$LLVM_STRIP" ]] && { chmod u+w "$APP_BUILD/src/android-build/libs/$ANDROID_ABI/$extra_lib" 2>/dev/null || true; "$LLVM_STRIP" --strip-debug "$APP_BUILD/src/android-build/libs/$ANDROID_ABI/$extra_lib" || true; }
+strip_so_dir "$ANDROID_BUILD_DIR/libs/$ANDROID_ABI"
+EXTRA_DEPLOY_LIBS=()
+if has_feature kf6_extra; then
+    EXTRA_DEPLOY_LIBS+=("libKF6ConfigQml_${ANDROID_ABI}.so")
+fi
+EXTRA_DEPLOY_LIBS+=("libKF6I18nLocaleData_${ANDROID_ABI}.so")
+for extra_lib in "${EXTRA_DEPLOY_LIBS[@]}"; do
+    if [[ ! -f "$ANDROID_BUILD_DIR/libs/$ANDROID_ABI/$extra_lib" && -f "$CRAFT_ROOT/lib/$extra_lib" ]]; then
+        cp -f "$CRAFT_ROOT/lib/$extra_lib" "$ANDROID_BUILD_DIR/libs/$ANDROID_ABI/$extra_lib"
+        [[ -n "$LLVM_STRIP" && -x "$LLVM_STRIP" ]] && { chmod u+w "$ANDROID_BUILD_DIR/libs/$ANDROID_ABI/$extra_lib" 2>/dev/null || true; "$LLVM_STRIP" --strip-debug "$ANDROID_BUILD_DIR/libs/$ANDROID_ABI/$extra_lib" || true; }
     fi
 done
 
 echo "=== Patching QtWindowInsetsController (immersive mode bar-flash fix) ==="
-python3 - "$CRAFT_ROOT" "$APP_BUILD/src/android-build" "$PKG_DIR" "$COMMON/android/overrides/QtWindowInsetsController.java" <<'PY'
+python3 - "$CRAFT_ROOT" "$ANDROID_BUILD_DIR" "$PKG_DIR" "$COMMON/android/overrides/QtWindowInsetsController.java" "$ACTIVITY_FQCN" <<'PY'
 from pathlib import Path
 import os, re, shutil, sys, zipfile
 
 craft_root, android_build, app_pkg, override_java = map(Path, sys.argv[1:5])
+guard_class = sys.argv[5]
 java_hits, seen = [], set()
 for r in (craft_root, android_build):
     if r.is_dir():
@@ -693,20 +760,23 @@ for r in (craft_root, android_build):
                 seen.add(rp)
                 java_hits.append(f)
 
-guard = """        if (com.anything.kdenlive.KdenliveActivity.isImmersiveEnabled())
-            return;
-"""
+guard = f"        if ({guard_class}.isImmersiveEnabled())\n            return;\n"
 pat = re.compile(r"(static\s+void\s+(?:showNormal|showExpanded)\s*\(\s*Activity\s+\w+\s*\)\s*\{\s*\n)")
+any_guard_pat = re.compile(r"        if \(com\.anything\.[A-Za-z0-9_]+\.isImmersiveEnabled\(\)\)\n            return;\n")
 if java_hits:
     for f in java_hits:
         txt = f.read_text(encoding="utf-8")
-        if "KdenliveActivity.isImmersiveEnabled()" in txt:
+        if any_guard_pat.search(txt):
+            new_txt, n_sub = any_guard_pat.subn(lambda _m: guard, txt)
+            if new_txt != txt:
+                f.write_text(new_txt, encoding="utf-8")
+                print(f"Updated java guard in {f} ({n_sub} guards, class={guard_class})")
             continue
         new_txt, n = pat.subn(lambda m: m.group(1) + guard, txt)
         if n < 2:
             raise SystemExit(f"ERROR: Expected >=2 showNormal/showExpanded matches in {f}, got {n}")
         f.write_text(new_txt, encoding="utf-8")
-        print(f"Patched java {f} ({n} methods)")
+        print(f"Patched java {f} ({n} methods, class={guard_class})")
 else:
     if not override_java.is_file():
         raise SystemExit(f"ERROR: Missing override file {override_java}")
@@ -733,10 +803,11 @@ else:
                     zout.writestr(info, zin.read(info.filename))
         os.replace(tmp, j)
         print(f"Stripped {len(matches)} class(es) from {j}: {', '.join(matches)}")
+    override_text = override_java.read_text(encoding="utf-8").replace("@@PLASMA_ANDROID_ACTIVITY_CLASS@@", guard_class)
     for dst_root in (app_pkg, android_build):
         dst = dst_root / "src/org/qtproject/qt/android/QtWindowInsetsController.java"
         dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(override_java, dst)
+        dst.write_text(override_text, encoding="utf-8")
         print("Installed patched override:", dst)
 PY
 
@@ -783,12 +854,20 @@ fi
 echo "=== APK verification ($ANDROID_ABI) ==="
 APK_ENTRIES_FILE="$WORK_DIR/apk-entries.txt"
 unzip -Z1 "$SIGNED" > "$APK_ENTRIES_FILE"
-FREI0R_COUNT="$(grep -c 'lib_frei0r_.*\.so' "$APK_ENTRIES_FILE" || true)"
-BREEZE_COUNT="$(grep -c 'breeze6' "$APK_ENTRIES_FILE" || true)"
-echo "Frei0r plugin count in APK: $FREI0R_COUNT"
-echo "Breeze6 style plugin in APK: $BREEZE_COUNT"
-[[ "$FREI0R_COUNT" -gt 20 ]] || { echo "ERROR: Unexpectedly few Frei0r plugins in APK ($FREI0R_COUNT)" >&2; exit 1; }
-[[ "$BREEZE_COUNT" -ge 1 ]] || { echo "ERROR: Breeze6 QStyle plugin missing from APK" >&2; exit 1; }
+if has_feature frei0r; then
+    FREI0R_COUNT="$(grep -c 'lib_frei0r_.*\.so' "$APK_ENTRIES_FILE" || true)"
+    echo "Frei0r plugin count in APK: $FREI0R_COUNT"
+    [[ "$FREI0R_COUNT" -gt 20 ]] || { echo "ERROR: Unexpectedly few Frei0r plugins in APK ($FREI0R_COUNT)" >&2; exit 1; }
+else
+    echo "Frei0r feature disabled for $APP_NAME; skipping Frei0r plugin count check"
+fi
+if has_feature breeze_style; then
+    BREEZE_COUNT="$(grep -c 'breeze6' "$APK_ENTRIES_FILE" || true)"
+    echo "Breeze6 style plugin in APK: $BREEZE_COUNT"
+    [[ "$BREEZE_COUNT" -ge 1 ]] || { echo "ERROR: Breeze6 QStyle plugin missing from APK" >&2; exit 1; }
+else
+    echo "breeze_style feature disabled for $APP_NAME; skipping Breeze6 plugin check"
+fi
 FOREIGN_ABIS="$(grep -E '^lib/(arm64-v8a|x86_64|armeabi-v7a|x86|mips64|mips)/' "$APK_ENTRIES_FILE" | cut -d/ -f2 | sort -u | grep -vx "$ANDROID_ABI" || true)"
 [[ -z "$FOREIGN_ABIS" ]] || { echo "ERROR: APK contains foreign ABI libs: $FOREIGN_ABIS" >&2; exit 1; }
 grep -Fxq "lib/${ANDROID_ABI}/lib${MAIN_TARGET}_${ANDROID_ABI}.so" "$APK_ENTRIES_FILE" || {
@@ -800,27 +879,32 @@ echo "PASS: APK is strictly single-ABI ($ANDROID_ABI, never universal)"
 VERIFY_DIR="$WORK_DIR/apk-verify"
 rm -rf "$VERIFY_DIR" && mkdir -p "$VERIFY_DIR"
 unzip -q -o "$SIGNED" "lib/$ANDROID_ABI/*.so" -d "$VERIFY_DIR"
-python3 - "$READELF" "$VERIFY_DIR/lib/$ANDROID_ABI" <<'PY'
+CHECK_CODECS=0
+if has_feature codecs; then CHECK_CODECS=1; fi
+python3 - "$READELF" "$VERIFY_DIR/lib/$ANDROID_ABI" "$CHECK_CODECS" <<'PY'
 from pathlib import Path
 import re, subprocess, sys
 
-readelf, libdir = sys.argv[1], Path(sys.argv[2])
-avcodec = libdir / "libavcodec.so"
-if not avcodec.is_file():
-    raise SystemExit(f"ERROR: libavcodec.so missing from APK lib/{libdir.name}")
-data = avcodec.read_bytes()
-hw = sorted(set(m.decode() for m in re.findall(rb"(?:h264|hevc|vp8|vp9|av1)_mediacodec", data)))
-sw = sorted(set(m.decode() for m in re.findall(rb"\b(?:libx264|libx265|libvpx|libvpx-vp9|libmp3lame|libvorbis|libopus|libtheora|libsvtav1)\b", data)))
-expected_hw = ["av1_mediacodec", "h264_mediacodec", "hevc_mediacodec", "vp8_mediacodec", "vp9_mediacodec"]
-missing_hw = [c for c in expected_hw if c not in hw]
-if missing_hw:
-    raise SystemExit(f"ERROR: Missing MediaCodec HW codecs: {', '.join(missing_hw)}")
-print(f"PASS: MediaCodec HW codecs ({len(hw)}):", ", ".join(hw))
-expected_sw = ["libmp3lame", "libopus", "libsvtav1", "libtheora", "libvorbis", "libvpx", "libx264", "libx265"]
-missing_sw = [c for c in expected_sw if not any(c in s for s in sw)]
-if missing_sw:
-    raise SystemExit(f"ERROR: Missing bundled software codecs: {', '.join(missing_sw)}")
-print(f"PASS: Bundled software codecs ({len(sw)}):", ", ".join(sw))
+readelf, libdir, check_codecs = sys.argv[1], Path(sys.argv[2]), sys.argv[3] == "1"
+if check_codecs:
+    avcodec = libdir / "libavcodec.so"
+    if not avcodec.is_file():
+        raise SystemExit(f"ERROR: libavcodec.so missing from APK lib/{libdir.name}")
+    data = avcodec.read_bytes()
+    hw = sorted(set(m.decode() for m in re.findall(rb"(?:h264|hevc|vp8|vp9|av1)_mediacodec", data)))
+    sw = sorted(set(m.decode() for m in re.findall(rb"\b(?:libx264|libx265|libvpx|libvpx-vp9|libmp3lame|libvorbis|libopus|libtheora|libsvtav1)\b", data)))
+    expected_hw = ["av1_mediacodec", "h264_mediacodec", "hevc_mediacodec", "vp8_mediacodec", "vp9_mediacodec"]
+    missing_hw = [c for c in expected_hw if c not in hw]
+    if missing_hw:
+        raise SystemExit(f"ERROR: Missing MediaCodec HW codecs: {', '.join(missing_hw)}")
+    print(f"PASS: MediaCodec HW codecs ({len(hw)}):", ", ".join(hw))
+    expected_sw = ["libmp3lame", "libopus", "libsvtav1", "libtheora", "libvorbis", "libvpx", "libx264", "libx265"]
+    missing_sw = [c for c in expected_sw if not any(c in s for s in sw)]
+    if missing_sw:
+        raise SystemExit(f"ERROR: Missing bundled software codecs: {', '.join(missing_sw)}")
+    print(f"PASS: Bundled software codecs ({len(sw)}):", ", ".join(sw))
+else:
+    print("codecs feature disabled; skipping MediaCodec/software codec scan")
 
 SYS = {
     "libc.so", "libm.so", "libdl.so", "liblog.so", "libandroid.so",

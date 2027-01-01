@@ -1,6 +1,6 @@
 # kdenlive-android
 
-Reusable **Qt 6 / KDE Frameworks 6 Android builder** (`arm64-v8a` and `x86_64`, separate per-ABI APKs, never universal) shipping **[KDE Kdenlive](https://invent.kde.org/multimedia/kdenlive)** with OpenGL ES 3.0 preview, Android MediaCodec hardware acceleration, full software codecs, native KDE Breeze 6 styling, and an extensible `adapters/<app>/` layout so additional Qt/KF6 desktop apps can be added cleanly.
+Reusable **Qt 6 / KDE Frameworks 6 Android builder** (`arm64-v8a` and `x86_64`, separate per-ABI APKs, never universal) shipping **[KDE Kdenlive](https://invent.kde.org/multimedia/kdenlive)** and **[KDE Glaxnimate](https://invent.kde.org/graphics/glaxnimate)** with Android MediaCodec hardware acceleration, full software codecs, native KDE Breeze 6 styling, and an extensible `adapters/<app>/` layout so additional Qt/KF6 desktop apps can be added cleanly.
 
 ## Repository Layout
 
@@ -25,13 +25,19 @@ kdenlive-android/
 │   └── android/overrides/
 │       └── QtWindowInsetsController.java  # Stops Qt showNormal() flashing bars in immersive mode
 ├── adapters/
-│   └── kdenlive/                   # Kdenlive adapter (first app on qt-common)
-│       ├── app.conf                # Declarative app manifest
-│       ├── prepare.sh              # Stages common header + Kdenlive patches + Android skeleton
-│       ├── patch_kdenlive.py       # GL ES 3.0, MediaCodec, Transcode/Proxy, Splash, UX patches
-│       ├── android_render.h        # In-process MLT export bridge
-│       ├── ci_build.sh             # Thin wrapper calling qt-common/build-qt-app.sh kdenlive
-│       └── android/                # AndroidManifest.xml, build.gradle, KdenliveActivity.java, icons
+│   ├── kdenlive/                   # Kdenlive adapter (first app on qt-common)
+│   │   ├── app.conf                # Declarative app manifest
+│   │   ├── prepare.sh              # Stages common header + Kdenlive patches + Android skeleton
+│   │   ├── patch_kdenlive.py       # GL ES 3.0, MediaCodec, Transcode/Proxy, Splash, UX patches
+│   │   ├── android_render.h        # In-process MLT export bridge
+│   │   ├── ci_build.sh             # Thin wrapper calling qt-common/build-qt-app.sh kdenlive
+│   │   └── android/                # AndroidManifest.xml, build.gradle, KdenliveActivity.java, icons
+│   └── glaxnimate/                 # Glaxnimate adapter
+│       ├── app.conf                # Declarative app manifest (com.anything.glaxnimate)
+│       ├── prepare.sh              # Submodules + common header + Glaxnimate patches + Android skeleton
+│       ├── patch_glaxnimate.py     # Qt6 APK, FFmpeg/Cairo/Potrace, Breeze Dark, PlasmaPopupWM patches
+│       ├── ci_build.sh             # Thin wrapper calling qt-common/build-qt-app.sh glaxnimate
+│       └── android/                # AndroidManifest.xml, build.gradle, GlaxnimateActivity.java, icons
 └── .github/workflows/
     └── build.yml                   # GitHub Actions CI matrix (arm64-v8a + x86_64) & releases
 ```
@@ -52,11 +58,13 @@ Inside `invent-registry.kde.org/sysadmin/ci-images/android-qt611-ci:latest`:
 ```bash
 ./build.sh kdenlive --abi arm64-v8a
 ./build.sh kdenlive --abi x86_64
+./build.sh glaxnimate --abi arm64-v8a
+./build.sh glaxnimate --abi x86_64
 ```
 
 - `arm64-v8a` uses the prebuilt Qt6/KF6 prefix shipped in `android-qt611-ci` (`/home/user/android-arm64-clang`).
 - `x86_64` bootstraps the `android-x86_64-clang` Qt6/KF6 prefix via Craft binary cache (`files.kde.org/craft/Qt6`) and caches it under `.kdenlive-cache/x86_64`.
-- Every APK is strictly single-ABI (`kdenlive-arm64-v8a.apk` or `kdenlive-x86_64.apk`); universal APKs are never produced.
+- Every APK is strictly single-ABI (`kdenlive-arm64-v8a.apk`, `kdenlive-x86_64.apk`, `glaxnimate-arm64-v8a.apk`, `glaxnimate-x86_64.apk`); universal APKs are never produced.
 
 ### GitHub Actions CI Directives
 
@@ -65,6 +73,7 @@ Inside `invent-registry.kde.org/sysadmin/ci-images/android-qt611-ci:latest`:
 - `[ci: kdenlive, arm]` — build `arm64-v8a` only
 - `[ci: kdenlive, amd]` — build `x86_64` only
 - `[ci: kdenlive, both]` — build both `arm64-v8a` and `x86_64`
+- `[ci: glaxnimate, both]` — build Glaxnimate for both ABIs (comma/space separated apps select multiple, e.g. `[ci: kdenlive, glaxnimate, both]`)
 - `[build: ...]` — alias for `[ci: ...]`
 - `[arch: arm|amd|both]` / `[abi: arm|amd|both]` — override target ABIs
 - `[skip ci]`, `[ci skip]`, `[ci: none]`, `[build: none]` — skip the build
@@ -79,11 +88,11 @@ Inside `invent-registry.kde.org/sysadmin/ci-images/android-qt611-ci:latest`:
 
 ## Signing & Releases
 
-- Package ID: `com.anything.kdenlive` (`arm64-v8a` and `x86_64`, `minSdk = 28`, `targetSdk = 36`).
-- Persistent release signing uses GitHub Actions secrets: `KDENLIVE_KEYSTORE_BASE64`, `KDENLIVE_KEYSTORE_PASSWORD`, `KDENLIVE_KEY_ALIAS`, and optional `KDENLIVE_KEY_PASSWORD`. Without them, CI falls back to an ephemeral keystore and warns loudly.
-- Pushing a `v*` tag (or running `workflow_dispatch` with `publish_release=true` and `release_tag`) publishes a signed GitHub Release with both per-ABI APKs, combined `SHA256SUMS.txt`, and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-- Default `versionName`: `27.03.70-android-unofficial` (clearly marked as an unofficial port; overridable via `KDENLIVE_VERSION_NAME` / `KDENLIVE_VERSION_CODE`).
+- Package IDs: `com.anything.kdenlive` (Kdenlive) and `com.anything.glaxnimate` (Glaxnimate), `arm64-v8a` and `x86_64`, `minSdk = 28`, `targetSdk = 36`.
+- Persistent release signing uses GitHub Actions secrets: `KDENLIVE_KEYSTORE_BASE64`, `KDENLIVE_KEYSTORE_PASSWORD`, `KDENLIVE_KEY_ALIAS`, and optional `KDENLIVE_KEY_PASSWORD` (shared across apps; per-app `<APP>_KEYSTORE_*` or generic `APP_KEYSTORE_*` take precedence if defined). Without them, CI falls back to an ephemeral keystore and warns loudly.
+- Pushing a `v*` tag (or running `workflow_dispatch` with `publish_release=true` and `release_tag`) publishes a signed GitHub Release with per-ABI APKs, combined `SHA256SUMS.txt`, and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- Default `versionName`: `27.03.70-android-unofficial` (Kdenlive) and `0.6.70-android-unofficial` (Glaxnimate), overridable via workflow inputs.
 
 ## License & Notices
 
-The build scripts and adapter code in this repo are MIT-licensed (see [LICENSE](LICENSE)). The compiled APK combines GPLv2+/GPLv3/LGPL upstream software (including Kdenlive, FFmpeg `--enable-gpl --enable-version3`, `libx264`, `libx265`, `vid.stab`, Frei0r, Rubber Band, FFTW3, MLT, KDE Frameworks 6, Breeze 6, and Qt 6) and is distributed under GPLv3 terms — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+The build scripts and adapter code in this repo are MIT-licensed (see [LICENSE](LICENSE)). The compiled APKs combine GPLv2+/GPLv3/LGPL upstream software (including Kdenlive, Glaxnimate, FFmpeg `--enable-gpl --enable-version3`, `libx264`, `libx265`, `vid.stab`, Frei0r, Rubber Band, FFTW3, MLT, Potrace, KDE Frameworks 6, Breeze 6, and Qt 6) and are distributed under GPLv3 terms — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
