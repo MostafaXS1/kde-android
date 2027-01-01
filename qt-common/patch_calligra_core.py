@@ -1199,6 +1199,30 @@ using namespace QKeychain;
         "KoEncryptedStore.cpp QKeychain namespace guard",
         "#ifndef Q_OS_ANDROID\nusing namespace QKeychain;",
     )
+    # Guard KWallet/Qt6Keychain password job bodies on Android.
+    enc_path = root / "libs/store/KoEncryptedStore.cpp"
+    enc_text = enc_path.read_text(encoding="utf-8")
+    if "CALLIGRA_ANDROID_KEYCHAIN_JOBS" not in enc_text:
+        for fname in ("findPasswordInKWallet", "savePasswordInKWallet"):
+            pat = re.compile(
+                r"(void KoEncryptedStore::" + fname + r"\(\)\s*\n\{\n)(.*?)(\n\}\n)",
+                re.S,
+            )
+            m = pat.search(enc_text)
+            if not m:
+                raise SystemExit(f"ERROR: KoEncryptedStore::{fname} anchor not found")
+            body = m.group(2)
+            replacement = (
+                m.group(1)
+                + "#ifndef Q_OS_ANDROID\n"
+                + "    // CALLIGRA_ANDROID_KEYCHAIN_JOBS\n"
+                + body
+                + "\n#else\n    return;\n#endif"
+                + m.group(3)
+            )
+            enc_text = enc_text[:m.start()] + replacement + enc_text[m.end():]
+        enc_path.write_text(enc_text, encoding="utf-8")
+        msg("guarded KoEncryptedStore KWallet jobs on Android")
 
     # KoFileDialog.cpp: default /storage/emulated/0 + All files (*) label.
     replace_exact(
