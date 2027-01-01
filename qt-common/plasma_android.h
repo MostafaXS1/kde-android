@@ -2334,13 +2334,19 @@ private:
             fd->setOption(QFileDialog::DontUseNativeDialog, true);
             const QString storageRoot = androidDefaultStorageDir();
             QList<QUrl> urls;
-            for (const QString &cand : {storageRoot,
-                                        storageRoot + QStringLiteral("/Download"),
-                                        storageRoot + QStringLiteral("/DCIM"),
-                                        storageRoot + QStringLiteral("/Pictures"),
-                                        storageRoot + QStringLiteral("/Movies"),
-                                        storageRoot + QStringLiteral("/Music"),
-                                        storageRoot + QStringLiteral("/Documents")}) {
+            QStringList candidates;
+            candidates.append(storageRoot);
+            for (const QString &suffix : {QStringLiteral("/Download"),
+                                          QStringLiteral("/DCIM"),
+                                          QStringLiteral("/Pictures"),
+                                          QStringLiteral("/Movies"),
+                                          QStringLiteral("/Music"),
+                                          QStringLiteral("/Documents")}) {
+                QString dir = storageRoot;
+                dir += suffix;
+                candidates.append(dir);
+            }
+            for (const QString &cand : candidates) {
                 if (QDir(cand).exists()) {
                     urls.append(QUrl::fromLocalFile(cand));
                 }
