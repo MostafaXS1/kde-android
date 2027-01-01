@@ -152,7 +152,7 @@ def patch_desktop_target_cmake(root: Path) -> None:
         repl_trace = """    target_link_libraries(${PROJECT_SLUG} Glaxnimate::Trace)
 
     if ( ANDROID )
-        target_link_libraries(${PROJECT_SLUG} PRIVATE Qt6::CorePrivate)
+        target_link_libraries(${PROJECT_SLUG} Qt6::CorePrivate)
         set_target_properties(${PROJECT_SLUG} PROPERTIES
             PREFIX "lib"
             QT_ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_SOURCE_DIR}/android-glaxnimate"
