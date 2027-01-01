@@ -33,7 +33,6 @@ tasks.register('copyFfmpegLibs', Copy) {
     from "$ffmpegPrefix/lib"
     into "libs/$abi"
     include "*.so"
-    exclude "libavdevice.so", "libpostproc.so"
 }
 
 tasks.register('copyGlaxnimateAssets', Copy) {
