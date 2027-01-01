@@ -36,20 +36,30 @@ import sys
 def patch_root_cmake(root: Path) -> None:
     path = root / "CMakeLists.txt"
     text = path.read_text(encoding="utf-8")
-    if "GLAXNIMATE_ANDROID_NO_UITOOLS" in text:
-        print("glaxnimate CMakeLists.txt: already patched")
-        return
-    anchor = "find_package(Qt${QT_MAJOR_VERSION} COMPONENTS Core Widgets Xml UiTools Concurrent Network Svg REQUIRED)"
-    if anchor not in text:
-        raise SystemExit("ERROR: root CMakeLists.txt Qt find_package anchor not found")
-    repl = """# GLAXNIMATE_ANDROID_NO_UITOOLS: Android builds omit Python scripting & PluginUiDialog,
+    changed = False
+    if "GLAXNIMATE_ANDROID_NO_UITOOLS" not in text:
+        anchor = "find_package(Qt${QT_MAJOR_VERSION} COMPONENTS Core Widgets Xml UiTools Concurrent Network Svg REQUIRED)"
+        if anchor not in text:
+            raise SystemExit("ERROR: root CMakeLists.txt Qt find_package anchor not found")
+        repl = """# GLAXNIMATE_ANDROID_NO_UITOOLS: Android builds omit Python scripting & PluginUiDialog,
 # so Qt6::UiTools (qttools module) is not needed.
 if(ANDROID)
     find_package(Qt${QT_MAJOR_VERSION} COMPONENTS Core Widgets Xml Concurrent Network Svg REQUIRED)
 else()
     find_package(Qt${QT_MAJOR_VERSION} COMPONENTS Core Widgets Xml UiTools Concurrent Network Svg REQUIRED)
 endif()"""
-    text = text.replace(anchor, repl, 1)
+        text = text.replace(anchor, repl, 1)
+        changed = True
+    if "GLAXNIMATE_ANDROID_C_LANG" not in text:
+        proj_anchor = "project(Glaxnimate VERSION 0.6.70 LANGUAGES CXX)"
+        if proj_anchor not in text:
+            raise SystemExit("ERROR: root CMakeLists.txt project() anchor not found")
+        text = text.replace(
+            proj_anchor,
+            "# GLAXNIMATE_ANDROID_C_LANG: enable C for bundled potrace without CMakeCInformation hack\nproject(Glaxnimate VERSION 0.6.70 LANGUAGES C CXX)",
+            1,
+        )
+        changed = True
     link_anchor = "file(CREATE_LINK ${CMAKE_CURRENT_BINARY_DIR}/locale ${CMAKE_CURRENT_BINARY_DIR}/share/locale SYMBOLIC)"
     if link_anchor in text and "file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/share)" not in text:
         text = text.replace(
@@ -57,8 +67,12 @@ endif()"""
             "file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/share)\n" + link_anchor,
             1,
         )
-    path.write_text(text, encoding="utf-8")
-    print("glaxnimate CMakeLists.txt: guarded Qt6::UiTools for Android")
+        changed = True
+    if changed:
+        path.write_text(text, encoding="utf-8")
+        print("glaxnimate CMakeLists.txt: guarded Qt6::UiTools + enabled C language for Android")
+    else:
+        print("glaxnimate CMakeLists.txt: already patched")
 
 
 def patch_gui_cmake(root: Path) -> None:
@@ -246,9 +260,21 @@ find_package(Freetype QUIET)
 if(TARGET Freetype::Freetype)
     target_link_libraries(GlaxnimateCairo PUBLIC Freetype::Freetype)
 endif()
+pkg_check_modules(CAIRO_FREETYPE QUIET freetype2)
+if(CAIRO_FREETYPE_FOUND)
+    target_include_directories(GlaxnimateCairo PUBLIC ${CAIRO_FREETYPE_INCLUDE_DIRS})
+    target_link_directories(GlaxnimateCairo PUBLIC ${CAIRO_FREETYPE_LIBRARY_DIRS})
+    target_link_libraries(GlaxnimateCairo PUBLIC ${CAIRO_FREETYPE_LIBRARIES})
+endif()
 find_package(PNG QUIET)
 if(TARGET PNG::PNG)
     target_link_libraries(GlaxnimateCairo PUBLIC PNG::PNG)
+endif()
+pkg_check_modules(CAIRO_PNG QUIET libpng libpng16)
+if(CAIRO_PNG_FOUND)
+    target_include_directories(GlaxnimateCairo PUBLIC ${CAIRO_PNG_INCLUDE_DIRS})
+    target_link_directories(GlaxnimateCairo PUBLIC ${CAIRO_PNG_LIBRARY_DIRS})
+    target_link_libraries(GlaxnimateCairo PUBLIC ${CAIRO_PNG_LIBRARIES})
 endif()
 find_package(ZLIB REQUIRED)
 target_link_libraries(GlaxnimateCairo PUBLIC ZLIB::ZLIB)"""
@@ -263,14 +289,15 @@ def patch_trace_cmake(root: Path) -> None:
     if "GLAXNIMATE_ANDROID_BUNDLED_POTRACE" in text:
         print("glaxnimate src/trace/CMakeLists.txt: already patched")
         return
-    anchor = """    add_subdirectory(external/potrace/)
+    anchor = """    set(CMAKE_C_COMPILE_OBJECT ${CMAKE_CXX_COMPILE_OBJECT})
+    add_subdirectory(external/potrace/)
     set(Potrace_LIBRARIES potrace)
     set(Potrace_INCLUDE_DIRS external/potrace/src/)"""
     if anchor not in text:
         raise SystemExit("ERROR: src/trace/CMakeLists.txt external/potrace anchor not found")
     text = text.replace(
         anchor,
-        """    # GLAXNIMATE_ANDROID_BUNDLED_POTRACE: external/potrace is at repo root
+        """    # GLAXNIMATE_ANDROID_BUNDLED_POTRACE: external/potrace is at repo root and root project enables C
     add_subdirectory(${CMAKE_SOURCE_DIR}/external/potrace ${CMAKE_CURRENT_BINARY_DIR}/external/potrace)
     set(Potrace_LIBRARIES potrace)
     set(Potrace_INCLUDE_DIRS ${CMAKE_SOURCE_DIR}/external/potrace/src)""",
