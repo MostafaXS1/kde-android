@@ -992,6 +992,65 @@ if missing:
     print(f"WARNING: unresolved DT_NEEDED libs (check androiddeployqt): {', '.join(sorted(missing))}")
 PY
 
+if has_feature kstars; then
+    echo "=== Resolving KStars QML plugin & KF6_EXTRA DT_NEEDED closure ==="
+    python3 - "$READELF" "$LIBS_DIR" "$CRAFT_ROOT/lib" "$KF6_EXTRA_PREFIX/lib" "$APP_INSTALL/lib" "$BREEZE_STYLE_PREFIX/plugins/styles" <<'PY'
+from pathlib import Path
+import re, shutil, subprocess, sys
+
+readelf, dest_dir = sys.argv[1], Path(sys.argv[2])
+search_dirs = [Path(p) for p in sys.argv[3:] if p and Path(p).is_dir()]
+dest_dir.mkdir(parents=True, exist_ok=True)
+SYS_LIBS = {
+    "libc.so", "libm.so", "libdl.so", "liblog.so", "libandroid.so",
+    "libEGL.so", "libGLESv1_CM.so", "libGLESv2.so", "libGLESv3.so",
+    "libOpenSLES.so", "libmediandk.so", "libaaudio.so", "libvulkan.so",
+    "libz.so", "libjnigraphics.so", "libnativewindow.so", "libcamera2ndk.so",
+    "libc++_shared.so", "libOpenMAXAL.so",
+}
+sources = {}
+for sd in search_dirs:
+    for f in sd.glob("*.so"):
+        if f.is_file():
+            sources.setdefault(f.name, f)
+
+def needed(path: Path) -> list[str]:
+    out = subprocess.check_output([readelf, "-d", str(path)], text=True, stderr=subprocess.DEVNULL)
+    return re.findall(r"Shared library: \[([^\]]+)\]", out)
+
+PROOT_RUNTIME_SO = {
+    "libproot.so", "libproot_loader.so", "libproot_talloc.so",
+    "libproot_shmem.so", "libproot_lzma.so", "libxz.so",
+}
+queue = [f for f in dest_dir.glob("*.so") if f.name not in PROOT_RUNTIME_SO]
+queued = set()
+copied, missing = [], set()
+while queue:
+    cur = queue.pop()
+    cur_name = cur.name
+    if cur_name in queued:
+        continue
+    queued.add(cur_name)
+    try:
+        deps = needed(cur)
+    except Exception:
+        continue
+    for d in deps:
+        if d in SYS_LIBS or (dest_dir / d).exists():
+            continue
+        cand = sources.get(d)
+        if cand is not None and cand.is_file():
+            shutil.copy2(cand, dest_dir / d)
+            copied.append(d)
+            queue.append(dest_dir / d)
+        else:
+            missing.add(d)
+print(f"KStars QML/plugin transitive libs copied into LIBS_DIR ({len(copied)}): {', '.join(sorted(copied))}")
+if missing:
+    print(f"WARNING: KStars unresolved QML/plugin DT_NEEDED deps: {', '.join(sorted(missing))}")
+PY
+fi
+
 if has_feature ktexteditor; then
     python3 - "$READELF" "$LIBS_DIR" "$CRAFT_ROOT/lib" "$KF6_EXTRA_PREFIX/lib" "$KTEXTEDITOR_PREFIX/lib" "$APP_INSTALL/lib" <<'PY'
 from pathlib import Path
