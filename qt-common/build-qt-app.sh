@@ -339,6 +339,8 @@ OPENAL_PREFIX="${OPENAL_PREFIX:-$CACHE_DIR/openal-${ABI_SLUG}}"
 POPPLER_PREFIX="${POPPLER_PREFIX:-$CACHE_DIR/poppler-${ABI_SLUG}}"
 DOC_DEPS_PREFIX="${DOC_DEPS_PREFIX:-$CACHE_DIR/doc-deps-${ABI_SLUG}}"
 EIGEN3_PREFIX="${EIGEN3_PREFIX:-$CACHE_DIR/eigen3-${ABI_SLUG}}"
+GSL_PREFIX="${GSL_PREFIX:-$CACHE_DIR/gsl-${ABI_SLUG}}"
+DISCOUNT_PREFIX="${DISCOUNT_PREFIX:-$CACHE_DIR/discount-${ABI_SLUG}}"
 
 if has_feature kddw; then
     echo "=== Stage 2a: KDDockWidgets 2.4.1 ==="
@@ -396,6 +398,14 @@ fi
 if has_feature eigen3; then
     echo "=== Stage 2l: Eigen3 3.4.0 (header-only) ==="
     bash "$COMMON/build_eigen3.sh" "$EIGEN3_PREFIX" "$WORK_DIR/eigen3"
+fi
+if has_feature gsl; then
+    echo "=== Stage 2m: GSL 2.7.0 (static numerical analysis) ==="
+    bash "$COMMON/build_gsl.sh" "$GSL_PREFIX" "$WORK_DIR/gsl"
+fi
+if has_feature discount; then
+    echo "=== Stage 2n: Discount 3.0.2.0 (Markdown libmarkdown.so) ==="
+    bash "$COMMON/build_discount.sh" "$DISCOUNT_PREFIX" "$WORK_DIR/discount"
 fi
 
 # ------------------------------------------------------------------
@@ -530,6 +540,8 @@ export OPENAL_ROOT="$OPENAL_PREFIX"
 export POPPLER_INSTALL_PREFIX="$POPPLER_PREFIX"
 export DOC_DEPS_INSTALL_PREFIX="$DOC_DEPS_PREFIX"
 export EIGEN3_PREFIX="$EIGEN3_PREFIX"
+export GSL_PREFIX="$GSL_PREFIX"
+export DISCOUNT_PREFIX="$DISCOUNT_PREFIX"
 export BREEZE_PREFIX="$BREEZE_PREFIX"
 export OPENSSL_ROOT_DIR="${OPENSSL_ROOT_DIR:-$CRAFT_ROOT}"
 
@@ -553,6 +565,8 @@ has_feature codecs && PREFIX_PATH="$FFMPEG_PREFIX;$PREFIX_PATH"
 has_feature doc_deps && PREFIX_PATH="$DOC_DEPS_PREFIX;$PREFIX_PATH"
 has_feature poppler && PREFIX_PATH="$POPPLER_PREFIX;$PREFIX_PATH"
 has_feature eigen3 && PREFIX_PATH="$EIGEN3_PREFIX;$PREFIX_PATH"
+has_feature gsl && PREFIX_PATH="$GSL_PREFIX;$PREFIX_PATH"
+has_feature discount && PREFIX_PATH="$DISCOUNT_PREFIX;$PREFIX_PATH"
 
 EIGEN3_CMAKE_ARGS=()
 if has_feature eigen3; then
@@ -562,6 +576,24 @@ if has_feature eigen3; then
         [[ -n "$FOUND_EIGEN_CFG" ]] && EIGEN3_CONFIG_DIR="$(dirname "$FOUND_EIGEN_CFG")"
     fi
     EIGEN3_CMAKE_ARGS=(-DEigen3_DIR="$EIGEN3_CONFIG_DIR")
+fi
+
+GSL_CMAKE_ARGS=()
+if has_feature gsl; then
+    GSL_CMAKE_ARGS=(
+        -DGSL_ROOT_DIR="$GSL_PREFIX"
+        -DGSL_INCLUDE_DIR="$GSL_PREFIX/include"
+        -DGSL_LIBRARY="$GSL_PREFIX/lib/libgsl.a"
+        -DGSL_CBLAS_LIBRARY="$GSL_PREFIX/lib/libgslcblas.a"
+    )
+fi
+
+DISCOUNT_CMAKE_ARGS=()
+if has_feature discount; then
+    DISCOUNT_CMAKE_ARGS=(
+        -DDiscount_LIBRARIES="$DISCOUNT_PREFIX/lib/libmarkdown.so"
+        -DDiscount_INCLUDE_DIR="$DISCOUNT_PREFIX/include"
+    )
 fi
 
 FFMPEG_CMAKE_ARGS=()
@@ -623,7 +655,7 @@ if has_feature openal; then
     fi
 fi
 
-export PKG_CONFIG_LIBDIR="$FFMPEG_PREFIX/lib/pkgconfig:$OPENAL_PREFIX/lib/pkgconfig:$EXTRA_MEDIA_PREFIX/lib/pkgconfig:$MLT_PREFIX/lib/pkgconfig:$KDDW_PREFIX/lib/pkgconfig:$KTEXTEDITOR_PREFIX/lib/pkgconfig:$KF6_EXTRA_PREFIX/lib/pkgconfig:$POPPLER_PREFIX/lib/pkgconfig:$DOC_DEPS_PREFIX/lib/pkgconfig:$CRAFT_ROOT/lib/pkgconfig"
+export PKG_CONFIG_LIBDIR="$FFMPEG_PREFIX/lib/pkgconfig:$OPENAL_PREFIX/lib/pkgconfig:$EXTRA_MEDIA_PREFIX/lib/pkgconfig:$MLT_PREFIX/lib/pkgconfig:$KDDW_PREFIX/lib/pkgconfig:$KTEXTEDITOR_PREFIX/lib/pkgconfig:$KF6_EXTRA_PREFIX/lib/pkgconfig:$POPPLER_PREFIX/lib/pkgconfig:$DOC_DEPS_PREFIX/lib/pkgconfig:$GSL_PREFIX/lib/pkgconfig:$DISCOUNT_PREFIX/lib/pkgconfig:$CRAFT_ROOT/lib/pkgconfig"
 export PKG_CONFIG_PATH="$PKG_CONFIG_LIBDIR"
 
 echo "=== Configure $APP_TITLE ==="
@@ -646,6 +678,8 @@ echo "=== Configure $APP_TITLE ==="
     "${OPENAL_CMAKE_ARGS[@]}" \
     "${OPENSSL_CMAKE_ARGS[@]}" \
     "${EIGEN3_CMAKE_ARGS[@]}" \
+    "${GSL_CMAKE_ARGS[@]}" \
+    "${DISCOUNT_CMAKE_ARGS[@]}" \
     -DQT_HOST_PATH="$QT_HOST_PATH" \
     -DKF6_HOST_TOOLING="$KF6_HOST_TOOLING" \
     ${EXTRA_CMAKE_ARGS[@]+"${EXTRA_CMAKE_ARGS[@]}"} \
@@ -835,20 +869,22 @@ fi
 # Bundle document generator plugins & linked app libraries (e.g. Okular + Poppler)
 if has_feature poppler; then
     echo "=== Bundling document generator plugins & support libraries ==="
-    while IFS= read -r -d '' f; do
-        cp -f "$f" "$LIBS_DIR/"
-    done < <(find "$APP_INSTALL" -maxdepth 6 -type f \( -name 'libOkular6Core*.so' -o -name 'libplugins_okular_generators_*.so' -o -name 'libplugins_kf6_parts_okularpart*.so' \) -print0 2>/dev/null)
+    if [[ "$APP_NAME" == "okular" ]]; then
+        while IFS= read -r -d '' f; do
+            cp -f "$f" "$LIBS_DIR/"
+        done < <(find "$APP_INSTALL" -maxdepth 6 -type f \( -name 'libOkular6Core*.so' -o -name 'libplugins_okular_generators_*.so' -o -name 'libplugins_kf6_parts_okularpart*.so' \) -print0 2>/dev/null)
+    fi
     while IFS= read -r -d '' f; do
         cp -f "$f" "$LIBS_DIR/"
     done < <(find "$POPPLER_PREFIX/lib" -maxdepth 1 -type f -name 'libpoppler*.so' -print0 2>/dev/null)
-    if has_feature doc_deps; then
+    if has_feature doc_deps && [[ "$APP_NAME" == "okular" ]]; then
         while IFS= read -r -d '' f; do
             cp -f "$f" "$LIBS_DIR/"
         done < <(find "$DOC_DEPS_PREFIX/lib" -maxdepth 1 -type f -name '*.so' -print0 2>/dev/null)
     fi
     GEN_COUNT="$(find "$LIBS_DIR" -maxdepth 1 -name 'libplugins_okular_generators_*.so' | wc -l)"
     echo "Bundled Okular generator plugins in $LIBS_DIR: $GEN_COUNT"
-    if [[ "$GEN_COUNT" -lt 1 ]]; then
+    if [[ "$APP_NAME" == "okular" && "$GEN_COUNT" -lt 1 ]]; then
         echo "ERROR: No Okular generator plugins found in $LIBS_DIR" >&2
         find "$APP_INSTALL" -type f -name '*.so' >&2 || true
         exit 1
@@ -920,6 +956,34 @@ if has_feature kf6_extra && [[ "$BUNDLE_KDE_QML" == "1" ]]; then
     find "$PKG_DIR/assets/qml/org/kde" -name '*.so' -exec cp -f {} "$LIBS_DIR/" \; -delete 2>/dev/null || true
 fi
 
+# Bundle LabPlot Qt SQLite driver plugin (SQL database import/export)
+if has_feature labplot; then
+    echo "=== Bundling LabPlot Qt SQLite driver plugin ==="
+    QSQLITE_FOUND=0
+    for qdir in \
+        "$CRAFT_ROOT/plugins/sqldrivers" \
+        "$CRAFT_ROOT/lib/qt6/plugins/sqldrivers" \
+        "$CRAFT_ROOT/lib/plugins/sqldrivers"; do
+        if [[ -d "$qdir" ]]; then
+            while IFS= read -r -d '' f; do
+                cp -f "$f" "$LIBS_DIR/"
+                QSQLITE_FOUND=1
+            done < <(find "$qdir" -maxdepth 1 -type f -name '*qsqlite*.so' -print0 2>/dev/null)
+        fi
+    done
+    if [[ "$QSQLITE_FOUND" -eq 0 ]]; then
+        while IFS= read -r -d '' f; do
+            cp -f "$f" "$LIBS_DIR/"
+            QSQLITE_FOUND=1
+        done < <(find "$CRAFT_ROOT" -maxdepth 6 -type f -path '*sqldrivers*' -name '*qsqlite*.so' -print0 2>/dev/null)
+    fi
+    if [[ "$QSQLITE_FOUND" -eq 1 ]]; then
+        echo "Bundled Qt SQLite driver plugin(s): $(find "$LIBS_DIR" -maxdepth 1 -name '*qsqlite*.so' -printf '%f ' 2>/dev/null)"
+    else
+        echo "WARNING: Qt SQLite driver plugin (qsqlite) not found under $CRAFT_ROOT; runtime QSQLITE may rely on androiddeployqt" >&2
+    fi
+fi
+
 echo "=== Collecting transitive runtime libs from CRAFT_ROOT ==="
 READELF="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
 RUNTIME_LIB_ROOTS=("$APP_INSTALL/bin" "$APP_INSTALL/lib" "$BREEZE_STYLE_PREFIX/plugins/styles")
@@ -932,6 +996,7 @@ if has_feature openal; then RUNTIME_LIB_ROOTS+=("$OPENAL_PREFIX/lib"); fi
 if has_feature mlt; then RUNTIME_LIB_ROOTS+=("$MLT_PREFIX/lib" "$MLT_PREFIX/lib/mlt-7"); fi
 if has_feature poppler; then RUNTIME_LIB_ROOTS+=("$POPPLER_PREFIX/lib"); fi
 if has_feature doc_deps; then RUNTIME_LIB_ROOTS+=("$DOC_DEPS_PREFIX/lib"); fi
+if has_feature discount; then RUNTIME_LIB_ROOTS+=("$DISCOUNT_PREFIX/lib"); fi
 python3 - "$READELF" "$CRAFT_ROOT/lib" "$LIBS_DIR" "${RUNTIME_LIB_ROOTS[@]}" <<'PY'
 from pathlib import Path
 import re, shutil, subprocess, sys
@@ -1048,6 +1113,85 @@ while queue:
 print(f"KStars QML/plugin transitive libs copied into LIBS_DIR ({len(copied)}): {', '.join(sorted(copied))}")
 if missing:
     print(f"WARNING: KStars unresolved QML/plugin DT_NEEDED deps: {', '.join(sorted(missing))}")
+PY
+fi
+
+if has_feature labplot; then
+    echo "=== Resolving LabPlot/KF6_EXTRA/Poppler/Discount DT_NEEDED closure ==="
+    python3 - "$READELF" "$LIBS_DIR" "$APP_BUILD" "$APP_INSTALL" "$CRAFT_ROOT" "$KF6_EXTRA_PREFIX" "$POPPLER_PREFIX" "$DISCOUNT_PREFIX" "$BREEZE_STYLE_PREFIX/plugins/styles" <<'PY'
+from pathlib import Path
+import re, shutil, subprocess, sys
+
+readelf, dest_dir, app_build, app_install, craft_root, kf6_extra, poppler_prefix, discount_prefix, breeze_plugins = sys.argv[1:10]
+dest_dir = Path(dest_dir)
+app_build = Path(app_build)
+app_install = Path(app_install)
+search_dirs = [
+    dest_dir,
+    app_install / "lib",
+    Path(craft_root) / "lib",
+    Path(kf6_extra) / "lib",
+    Path(poppler_prefix) / "lib",
+    Path(discount_prefix) / "lib",
+    Path(breeze_plugins),
+]
+sources = {}
+for sd in search_dirs:
+    if sd.is_dir():
+        for f in sd.iterdir():
+            if f.is_file() and f.name.endswith(".so"):
+                sources.setdefault(f.name, f)
+SYS_LIBS = {
+    "libc.so", "libm.so", "libdl.so", "liblog.so", "libandroid.so",
+    "libEGL.so", "libGLESv1_CM.so", "libGLESv2.so", "libGLESv3.so",
+    "libOpenSLES.so", "libmediandk.so", "libaaudio.so", "libvulkan.so",
+    "libz.so", "libjnigraphics.so", "libnativewindow.so", "libcamera2ndk.so",
+    "libc++_shared.so", "libOpenMAXAL.so", "libstdc++.so",
+}
+
+def needed(path: Path) -> list[str]:
+    out = subprocess.check_output([readelf, "-d", str(path)], text=True, stderr=subprocess.DEVNULL)
+    return re.findall(r"Shared library: \[([^\]]+)\]", out)
+
+queue = []
+for f in dest_dir.glob("*.so"):
+    queue.append(f)
+for root in (app_build, app_install / "bin"):
+    if root.is_dir():
+        for f in root.rglob("*.so"):
+            if f.is_file():
+                queue.append(f)
+if not queue:
+    print("WARNING: no LabPlot .so files found for closure pass")
+copied, missing = [], set()
+visited = set()
+while queue:
+    cur = queue.pop()
+    rp = cur.resolve()
+    if rp in visited:
+        continue
+    visited.add(rp)
+    try:
+        deps = needed(cur)
+    except Exception:
+        continue
+    for d in deps:
+        if d in SYS_LIBS or d.startswith("libQt6"):
+            continue
+        target = dest_dir / d
+        if not target.exists():
+            cand = sources.get(d)
+            if cand is not None and cand.is_file():
+                shutil.copy2(cand, target)
+                copied.append(d)
+            else:
+                missing.add(d)
+                continue
+        if target.resolve() not in visited:
+            queue.append(target)
+print(f"LabPlot closure libs copied into LIBS_DIR ({len(copied)}): {', '.join(sorted(copied))}")
+if missing:
+    print(f"WARNING: LabPlot unresolved DT_NEEDED libs: {', '.join(sorted(missing))}")
 PY
 fi
 

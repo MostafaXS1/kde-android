@@ -86,6 +86,7 @@ jobs:
               "okular",
               "kalzium",
               "kstars",
+              "labplot",
           ]
 
           event = os.environ.get("EVENT_NAME", "")
@@ -282,6 +283,10 @@ jobs:
             kstars)
               BASE_VERSION="27.03.70"
               BASE_CODE="270370"
+              ;;
+            labplot)
+              BASE_VERSION="3.0.80"
+              BASE_CODE="30080"
               ;;
             *)
               BASE_VERSION="27.03.70"
@@ -535,7 +540,7 @@ jobs:
             exit 1
           fi
           cat > dist/RELEASE_NOTES.md <<EOF
-          **Unofficial** community Android builds (separate \`arm64-v8a\` and \`x86_64\` APKs, minSdk 28) of KDE **Kdenlive** (\`com.anything.kdenlive\`), **Glaxnimate** (\`com.anything.glaxnimate\`), **Kate** (\`com.anything.kate\`), **Subtitle Composer** (\`com.anything.subtitlecomposer\`), and **Okular** (\`com.anything.okular\`), and **Kalzium** (\`com.anything.kalzium\`), and **KStars** (\`com.anything.kstars\`), built on shared Qt6/KF6 kde-android infrastructure. Not affiliated with or endorsed by KDE.
+          **Unofficial** community Android builds (separate \`arm64-v8a\` and \`x86_64\` APKs, minSdk 28) of KDE **Kdenlive** (\`com.anything.kdenlive\`), **Glaxnimate** (\`com.anything.glaxnimate\`), **Kate** (\`com.anything.kate\`), **Subtitle Composer** (\`com.anything.subtitlecomposer\`), and **Okular** (\`com.anything.okular\`), and **Kalzium** (\`com.anything.kalzium\`), **KStars** (\`com.anything.kstars\`), and **LabPlot** (\`com.anything.labplot\`), built on shared Qt6/KF6 kde-android infrastructure. Not affiliated with or endorsed by KDE.
 
           ### Included APKs
           - **Kdenlive** (\`kdenlive-arm64-v8a.apk\`, \`kdenlive-x86_64.apk\`):
@@ -566,6 +571,10 @@ jobs:
             - Full desktop KDE Widgets planetarium UI with QPainter sky map (stars, planets, moon, deep-sky catalogs, constellations/lines/names/art, Milky Way, guides/grids/labels, time simulation, Find Object, What's Up Tonight, Altitude vs Time, Sky Calendar, FOV/settings dialogs, and What's Interesting QML panel via QtQuick/QQuickWidget)
             - Bundled KStars data: star catalogs, \`citydb.sqlite\` (4217 cities), \`skycultures.sqlite\` + constellation art, OpenNGC deep-sky catalog, textures, sounds/themes/VSOP87; Eigen3 + KF6 Plotting/KNewStuff/KNotifyConfig + Qt SQLite driver; Breeze Dark icons & native Breeze 6 \`QStyle\`
             - Android Settings toolbar dialog (immersive mode + hold-to-right-click), writable POSIX file dialogs defaulting to \`/storage/emulated/0\` (image-only export filters), All Files Access, proper non-immersive system-bar inset border; no external \`ACTION_VIEW\` intents (disabled desktop-only INDI/Ekos/FITS/scripting actions hidden)
+          - **LabPlot** (\`labplot-arm64-v8a.apk\`, \`labplot-x86_64.apk\`):
+            - Full desktop KDE Widgets / KXmlGui scientific data visualization & analysis UI: worksheets (Cartesian/polar/parametric/bar/lollipop/box plots, images, text labels, layouts), spreadsheets & matrices, notes, plots/axes/curves, statistics/fitting/numerical analysis via GSL 2.7.0 + Eigen3, Discount Markdown notes/labels, Poppler PDF rendering, and import/export (LabPlot \`.lml\`/\`.lml.gz\`/\`.lml.xz\`, Origin \`.opj\` via liborigin, CSV/ASCII/JSON, images, SVG/PDF/EPS, MCAP, Vector BLF/DBC, XLSX via bundled QXlsx when Qt6::GuiPrivate is available, SQLite via bundled Qt SQL driver)
+            - Bundled templates, examples, colormaps, themes, datasets, pictures, \`functions.json\`, \`latex/preview.sty\`, Breeze Dark icons & native Breeze 6 \`QStyle\`
+            - Android Settings toolbar dialog (immersive mode + hold-to-right-click), writable POSIX file dialogs defaulting to \`/storage/emulated/0\` (LabPlot project filters listed first), All Files Access, proper non-immersive system-bar inset border; no external \`ACTION_VIEW\` intents (zero wildcard \`*/*\` MIME filters and zero \`pathPattern\` entries; disabled desktop-only Python/Cantor/HDF5/NetCDF/FITS/ROOT/ReadStat/Matio/MQTT/QtSerialPort/Orcus/Parquet actions hidden)
           - All apps are signed with the shared persistent release key for in-place updates.
           - All apps request All Files Access (\`MANAGE_EXTERNAL_STORAGE\`) once on first launch (API 30+) or legacy read/write storage on API 28-29, and expose an **All Files Access** status + **Grant All Files Access** button in the shared Android Settings dialog. The shared in-window \`QMenuBar\`/\`QToolBar\` top bar is enforced on Android.
 
@@ -578,10 +587,11 @@ jobs:
           - Okular on Android uses the desktop Widgets/KParts UI (\`OKULAR_UI=desktop\`, no DBus/KWallet/KCrash/Ghostscript docs). PostScript (\`spectre\`/Ghostscript) and CBR external-\`unrar\` extraction are omitted; PDF digital signature verification/signing backends (NSS/GPGME) are not bundled; standalone \`tiff\` generator depends on Craft libtiff headers while TIFF/WebP/JPEG/PNG/SVG image viewing is always provided by the bundled kimgio + Qt imageformats plugins.
           - Kalzium on Android uses the desktop Widgets UI; optional desktop-only chemistry backends are disabled cleanly (actions hidden): AvogadroLibs 3D molecular editor/viewer (legacy desktop OpenGL API, no Craft Android package), OpenBabel converter/color scheme (no Craft Android package; upstream converter runs external \`obabel\`), and OCaml/Facile equation balancer (no Android OCaml/Facile toolchain). The periodic-table state machine no longer depends on Qt6 SCXML (replaced by an internal animation switcher), KF6 DocTools/KCrash are omitted on Android, and all core periodic-table, element, isotope, calculator, plotting, glossary, table, and bundled data features remain enabled.
           - KStars on Android uses the desktop Widgets/QPainter sky map UI (no OpenGL widget needed). Desktop-only astronomy-hardware and FITS subsystems are disabled and their actions hidden: INDI/Ekos server, FITS Viewer/CFITSIO, StellarSolver plate-solving, OpenCV debayer backends, GSL robust statistics, LibRaw, WCSLIB, libnova, LibXISF, XPlanet viewer, DBus scripting (Script Builder/Run Script), and KF6 KCrash/DBusAddons. KStars Lite and its QML assets are skipped; English UI strings only (ki18n translation installs skipped on Android); startup wizard/auto-update prompts are skipped on Android.
+          - LabPlot on Android uses the desktop Widgets/KXmlGui UI with bundled Qt-Advanced-Docking-System (X11/XCB and Qt6::GuiPrivate dependencies disabled; QtWidgets-only panel layout). Desktop-only backends are disabled cleanly and their actions hidden: Python scripting/SDK, Cantor notebooks, HDF5, NetCDF, CFITSIO/FITS, ROOT, ReadStat, Matio, MQTT, QtSerialPort, Orcus/ODS, Apache Arrow/Parquet, FFTW, libcerf, and KCrash/KUserFeedback/DocTools. MCAP ZSTD/LZ4 compression is disabled (uncompressed MCAP supported); XLSX (bundled QXlsx) is built only when Qt6::GuiPrivate is available in the Android Qt prefix. External TeX engines and Python/Cantor helpers are unavailable on-device; core worksheets, spreadsheets, matrices, notes, plots, GSL/Eigen3 analysis/fitting, Discount Markdown, Poppler PDF rendering and LabPlot/Origin/CSV/JSON/ASCII/image/SVG/PDF/EPS/MCAP/Vector-BLF/DBC workflows remain enabled. No external \`ACTION_VIEW\`/\`ACTION_EDIT\` intent filters are declared (manifest declares \`MAIN\`/\`LAUNCHER\` only, zero wildcard \`*/*\` MIME filters and zero \`pathPattern\` entries).
           - Optional Kdenlive effect families not bundled: \`ladspa\`, \`sox\`, \`bigsh0t\`, \`gavl\`, \`opencv\`, \`movit\`.
 
           ### License & Source Availability (GPLv3)
-          These APKs include GPLv2+/GPLv3/LGPL/MPL components (Kdenlive, Glaxnimate, Kate, Subtitle Composer, Okular, Kalzium, KStars, Poppler, DjVuLibre, ebook-tools, Discount, FFmpeg \`--enable-gpl --enable-version3\`, \`libx264\`, \`libx265\`, \`vid.stab\`, Frei0r, Rubber Band, FFTW3, MLT, Potrace, OpenAL Soft, KDE Breeze/KF6/Qt6, KPlotting, KUnitConversion, KNewStuff, KNotifyConfig, Eigen3).
+          These APKs include GPLv2+/GPLv3/LGPL/MPL/BSD components (Kdenlive, Glaxnimate, Kate, Subtitle Composer, Okular, Kalzium, KStars, LabPlot, GSL, liborigin, Qt-Advanced-Docking-System, MCAP, dbc_parser_cpp, Vector BLF, QXlsx, Poppler, DjVuLibre, ebook-tools, Discount, FFmpeg \`--enable-gpl --enable-version3\`, \`libx264\`, \`libx265\`, \`vid.stab\`, Frei0r, Rubber Band, FFTW3, MLT, Potrace, OpenAL Soft, KDE Breeze/KF6/Qt6, KPlotting, KUnitConversion, KNewStuff, KNotifyConfig, Eigen3).
           See attached \`THIRD_PARTY_NOTICES.md\` and the full build scripts in this repository tag (\`${TAG}\`).
 
           ### Checksums
