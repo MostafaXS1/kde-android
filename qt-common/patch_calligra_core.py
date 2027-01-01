@@ -1319,7 +1319,14 @@ KoFileDialog::KoFileDialog(QWidget *parent, KoFileDialog::DialogType type, const
             for (const AndroidMimeFilter &f : kAndroidMimeFilters) {
                 if (*it == QLatin1String(f.mime)) {
                     if (!mimeSeen.contains(*it)) {
-                        QString oneFilter = QString::fromUtf8(f.label) + QStringLiteral(" ( " + QString::fromLatin1(f.glob) + QStringLiteral(" )");
+                        if (withAllSupportedEntry) {
+                            if (d->swapExtensionOrder) {
+                                ret[0].prepend(QString::fromLatin1(f.glob) + QLatin1Char(' '));
+                            } else {
+                                ret[0].append(QString::fromLatin1(f.glob) + QLatin1Char(' '));
+                            }
+                        }
+                        QString oneFilter = QString::fromUtf8(f.label) + QStringLiteral(" (") + QString::fromLatin1(f.glob) + QLatin1Char(')');
                         ret << oneFilter;
                         mimeSeen << *it;
                     }
