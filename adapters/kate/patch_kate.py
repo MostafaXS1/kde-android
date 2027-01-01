@@ -25,7 +25,10 @@
      SingleApplication, X11 Qt::GuiPrivate, ecm_add_app_icon, desktop installs on Android.
    - Register bundled Breeze Dark .rcc + PlasmaPopupWM on Android; skip DBus & SingleApplication.
    - Call kate_android::onKateReady() after KateApp::init().
-7. addons/CMakeLists.txt (+ externaltools, latexunicodecompletion):
+7. apps/lib/katepluginmanager.cpp:
+   - Strip Android KPluginMetaData native-lib prefix (libplugins_kf6_ktexteditor_) in
+     KatePluginInfo::saveName() so defaultPlugins[] matches and standard Kate plugins load.
+8. addons/CMakeLists.txt (+ externaltools, latexunicodecompletion):
    - Skip desktop-only plugins on Android cleanly: konsole, kategpgplugin, katesql, gdbplugin,
      acpclient (default off).
    - Keep Qt6Test requirement inside BUILD_TESTING for externaltools/latexunicodecompletion.
@@ -631,7 +634,17 @@ def patch_kate_main(root: Path) -> None:
     path = root / "apps/kate/main.cpp"
     text = path.read_text(encoding="utf-8")
     if "KATE_ANDROID_MAIN_CPP" in text:
-        print("kate apps/kate/main.cpp: already patched")
+        if "PLASMA_ANDROID_PREFER_WRITABLE_FILEDIALOG_DIR" not in text:
+            text = replace_once(
+                text,
+                '#include "../lib/plasma_android.h"',
+                '#define PLASMA_ANDROID_PREFER_WRITABLE_FILEDIALOG_DIR 1\n#include "../lib/plasma_android.h"',
+                "main.cpp writable file dialog macro",
+            )
+            path.write_text(text, encoding="utf-8")
+            print("kate apps/kate/main.cpp: added writable file dialog macro")
+        else:
+            print("kate apps/kate/main.cpp: already patched")
         return
 
     text = replace_once(
@@ -648,6 +661,7 @@ def patch_kate_main(root: Path) -> None:
 #include "android/kate_android_bridge.h"
 #define PLASMA_ANDROID_JNI_CLASS "com/anything/kate/KateActivity"
 #define PLASMA_ANDROID_NATIVE_HANDLE_BACK_SYMBOL Java_com_anything_kate_KateActivity_nativeHandleBack
+#define PLASMA_ANDROID_PREFER_WRITABLE_FILEDIALOG_DIR 1
 #define PLASMA_ANDROID_APP_TITLE "Kate"
 #include "../lib/plasma_android.h"
 #endif""",
@@ -727,6 +741,47 @@ def patch_kate_main(root: Path) -> None:
     print("kate apps/kate/main.cpp: patched")
 
 
+def patch_kate_plugin_manager(root: Path) -> None:
+    path = root / "apps" / "lib" / "katepluginmanager.cpp"
+    text = path.read_text(encoding="utf-8")
+    if "KATE_ANDROID_PLUGIN_SAVE_NAME" in text:
+        print("kate apps/lib/katepluginmanager.cpp: already patched")
+        return
+
+    text = replace_once(
+        text,
+        """QString KatePluginInfo::saveName() const
+{
+    return QFileInfo(metaData.fileName()).baseName();
+}""",
+        """QString KatePluginInfo::saveName() const
+{
+    // KATE_ANDROID_PLUGIN_SAVE_NAME
+    QString name = QFileInfo(metaData.fileName()).baseName();
+#ifdef Q_OS_ANDROID
+    // KPluginMetaData::findPlugins("kf6/ktexteditor") resolves
+    // libplugins_kf6_ktexteditor_<name>.so from QCoreApplication::libraryPaths().
+    // Strip the Android packaging prefix (and optional ABI suffix) so saveName()
+    // matches canonical Kate plugin names in defaultPlugins[] and KConfig keys.
+    const QString androidPrefix = QStringLiteral("libplugins_kf6_ktexteditor_");
+    if (name.startsWith(androidPrefix)) {
+        name.remove(0, androidPrefix.size());
+    }
+    for (const QString &abiSuffix : {QStringLiteral("_arm64-v8a"), QStringLiteral("_x86_64")}) {
+        if (name.endsWith(abiSuffix)) {
+            name.chop(abiSuffix.size());
+            break;
+        }
+    }
+#endif
+    return name;
+}""",
+        "katepluginmanager.cpp KatePluginInfo::saveName",
+    )
+    path.write_text(text, encoding="utf-8")
+    print("kate apps/lib/katepluginmanager.cpp: patched Android plugin saveName()")
+
+
 def patch_addons_cmake(root: Path) -> None:
     path = root / "addons/CMakeLists.txt"
     text = path.read_text(encoding="utf-8")
@@ -802,6 +857,7 @@ def main() -> None:
     patch_kate_apps_cmake(root)
     patch_kate_app_cmake(root)
     patch_kate_main(root)
+    patch_kate_plugin_manager(root)
     patch_addons_cmake(root)
     patch_nodiscard_order(root)
     print("Kate Android patches applied successfully.")

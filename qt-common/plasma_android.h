@@ -31,6 +31,7 @@
 #include <QDebug>
 #include <QDialog>
 #include <QDir>
+#include <QFileInfo>
 #include <QDrag>
 #include <QEvent>
 #include <QFile>
@@ -2112,6 +2113,12 @@ private:
             fd->setOption(QFileDialog::DontUseNativeDialog, true);
             if (fd->sidebarUrls().isEmpty()) {
                 QList<QUrl> urls;
+#ifdef PLASMA_ANDROID_PREFER_WRITABLE_FILEDIALOG_DIR
+                const QString homeDir = QDir::homePath();
+                if (!homeDir.isEmpty() && QDir(homeDir).exists()) {
+                    urls.append(QUrl::fromLocalFile(homeDir));
+                }
+#endif
                 for (const QString &cand : {QStringLiteral("/storage/emulated/0/Movies"),
                                             QStringLiteral("/storage/emulated/0/Download"),
                                             QStringLiteral("/storage/emulated/0/DCIM"),
@@ -2127,9 +2134,18 @@ private:
                 }
             }
             const QString curDir = fd->directory().absolutePath();
-            if (curDir.isEmpty() || curDir == QLatin1String("/")
+            bool keepWritableDir = false;
+#ifdef PLASMA_ANDROID_PREFER_WRITABLE_FILEDIALOG_DIR
+            if (!curDir.isEmpty() && curDir != QLatin1String("/")
+                && !curDir.contains(QLatin1String("/Android/data/"))) {
+                const QFileInfo curDirInfo(curDir);
+                keepWritableDir = curDirInfo.exists() && curDirInfo.isDir() && curDirInfo.isWritable();
+            }
+#endif
+            if (!keepWritableDir
+                && (curDir.isEmpty() || curDir == QLatin1String("/")
                 || curDir.startsWith(QLatin1String("/data/"))
-                || curDir.contains(QLatin1String("/Android/data/"))) {
+                || curDir.contains(QLatin1String("/Android/data/")))) {
                 for (const QString &cand : {QStringLiteral("/storage/emulated/0/Movies"),
                                             QStringLiteral("/storage/emulated/0/Download"),
                                             QStringLiteral("/storage/emulated/0")}) {

@@ -458,7 +458,7 @@ void KateLinuxSetupDialog::applyStatus(const QJsonObject &root)
                  mark(tPerm), mark(tStorage), mark(tExternal), mark(tAllFiles),
                  tComplete ? QStringLiteral("Ready") : QStringLiteral("Incomplete")));
     m_termuxDetail->setText(
-        QStringLiteral("Broker status: %1 &nbsp;|&nbsp; Shared folder: %2 &nbsp;|&nbsp; %3")
+        QStringLiteral("Broker status: %1  |  Shared folder: %2  |  %3")
             .arg(tb.value(QStringLiteral("status")).toString(),
                  tb.value(QStringLiteral("publicRoot")).toString(),
                  termux.value(QStringLiteral("detail")).toString()));
