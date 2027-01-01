@@ -306,6 +306,24 @@ def patch_trace_cmake(root: Path) -> None:
     path.write_text(text, encoding="utf-8")
     print("glaxnimate src/trace/CMakeLists.txt: bundled potrace path patched")
 
+    potrace_cmake = root / "external/potrace/CMakeLists.txt"
+    if potrace_cmake.is_file():
+        pt = potrace_cmake.read_text(encoding="utf-8")
+        if "GLAXNIMATE_ANDROID_POTRACE_STATIC" not in pt:
+            lib_anchor = "add_library(potrace ${SOURCES})"
+            if lib_anchor in pt:
+                pt = pt.replace(
+                    lib_anchor,
+                    "# GLAXNIMATE_ANDROID_POTRACE_STATIC: force static libpotrace for single-APK packaging\nadd_library(potrace STATIC ${SOURCES})",
+                    1,
+                )
+                potrace_cmake.write_text(pt, encoding="utf-8")
+                print("glaxnimate external/potrace/CMakeLists.txt: forced STATIC library")
+            else:
+                print("warning: external/potrace/CMakeLists.txt add_library anchor not found")
+    else:
+        print("warning: external/potrace/CMakeLists.txt not found; skipping static patch")
+
 
 def patch_data_cmake(root: Path) -> None:
     path = root / "data/CMakeLists.txt"
@@ -488,6 +506,30 @@ def patch_android_main_window(root: Path) -> None:
     print("glaxnimate src/android/main_window.cpp: Android Settings button patched")
 
 
+def patch_qtcolorwidgets_versioning(root: Path) -> None:
+    path = root / "external/Qt-Color-Widgets/cmake/modules/ProjectVersioning.cmake"
+    if not path.is_file():
+        print("warning: Qt-Color-Widgets ProjectVersioning.cmake not found (submodule missing); skipping")
+        return
+    text = path.read_text(encoding="utf-8")
+    if "GLAXNIMATE_ANDROID_CPP" in text:
+        print("glaxnimate Qt-Color-Widgets ProjectVersioning.cmake: already patched")
+        return
+    old = '"${CMAKE_BINARY_DIR}/${i_versioned_entity}_version.c"'
+    new = '"${CMAKE_BINARY_DIR}/${i_versioned_entity}_version.cpp"'
+    if old not in text:
+        print("warning: Qt-Color-Widgets ProjectVersioning.cmake output anchor not found; skipping")
+        return
+    text = text.replace(
+        "  configure_file(\n\t\"${sourceFileTemplate}\"",
+        "  # GLAXNIMATE_ANDROID_CPP: compile generated version info as C++ (includes Qt/QtColorWidgets headers)\n  configure_file(\n\t\"${sourceFileTemplate}\"",
+        1,
+    )
+    text = text.replace(old, new)
+    path.write_text(text, encoding="utf-8")
+    print("glaxnimate Qt-Color-Widgets ProjectVersioning.cmake: generated version source as .cpp")
+
+
 def patch_intent_handler(root: Path) -> None:
     path = root / "src/android/android_intent_handler.cpp"
     text = path.read_text(encoding="utf-8")
@@ -518,6 +560,7 @@ def main() -> int:
     patch_android_main(root)
     patch_android_main_window(root)
     patch_intent_handler(root)
+    patch_qtcolorwidgets_versioning(root)
     return 0
 
 
