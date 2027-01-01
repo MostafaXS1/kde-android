@@ -167,9 +167,9 @@ git clone --depth=1 https://invent.kde.org/office/calligra.git "$SRC"
 python3 "$_SCRIPT_DIR/patch_calligra_core.py" "$SRC"
 
 # ------------------------------------------------------------------
-# 2. Build host rng2cpp (needed to generate ODF writer headers)
+# 2. Build host rng2cpp + recordsxml2cpp (build-time generators)
 # ------------------------------------------------------------------
-echo "=== Building host rng2cpp ==="
+echo "=== Building host rng2cpp + recordsxml2cpp ==="
 RNG_SRC="$WORK/rng2cpp-host-src"
 RNG_BLD="$WORK/rng2cpp-host-build"
 mkdir -p "$RNG_SRC" "$RNG_BLD"
@@ -181,10 +181,14 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(Qt6 REQUIRED COMPONENTS Core Xml)
 add_executable(rng2cpp rng2cpp.cpp)
 target_link_libraries(rng2cpp PRIVATE Qt6::Core Qt6::Xml)
+add_executable(recordsxml2cpp recordsxml2cpp.cpp)
+target_link_libraries(recordsxml2cpp PRIVATE Qt6::Core Qt6::Xml)
 EOF
 cp -f "$SRC/devtools/rng2cpp/rng2cpp.cpp" "$RNG_SRC/rng2cpp.cpp"
+cp -f "$SRC/filters/sheets/excel/sidewinder/recordsxml2cpp.cpp" "$RNG_SRC/recordsxml2cpp.cpp"
 
 HOST_RNG2CPP=""
+HOST_RECORDSXML2CPP=""
 host_build_rng() {
     local prefix_arg="$1"
     rm -rf "$RNG_BLD"
@@ -193,8 +197,9 @@ host_build_rng() {
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_PREFIX_PATH="$prefix_arg" || return 1
     cmake --build "$RNG_BLD" --parallel "$JOBS" || return 1
-    [[ -x "$RNG_BLD/rng2cpp" ]] || return 1
+    [[ -x "$RNG_BLD/rng2cpp" && -x "$RNG_BLD/recordsxml2cpp" ]] || return 1
     HOST_RNG2CPP="$RNG_BLD/rng2cpp"
+    HOST_RECORDSXML2CPP="$RNG_BLD/recordsxml2cpp"
     return 0
 }
 if find "$QT_HOST_PATH" -maxdepth 7 -name 'Qt6XmlConfig.cmake' 2>/dev/null | grep -q .; then
@@ -209,11 +214,12 @@ if [[ -z "$HOST_RNG2CPP" ]] && command -v apt-get >/dev/null 2>&1; then
     DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends qt6-base-dev || true
     host_build_rng "/usr" || true
 fi
-if [[ -z "$HOST_RNG2CPP" || ! -x "$HOST_RNG2CPP" ]]; then
-    echo "ERROR: Could not build host rng2cpp (Qt6 Core+Xml host tooling not found)" >&2
+if [[ -z "$HOST_RNG2CPP" || ! -x "$HOST_RNG2CPP" || -z "$HOST_RECORDSXML2CPP" || ! -x "$HOST_RECORDSXML2CPP" ]]; then
+    echo "ERROR: Could not build host rng2cpp/recordsxml2cpp (Qt6 Core+Xml host tooling not found)" >&2
     exit 1
 fi
 echo "Host rng2cpp: $HOST_RNG2CPP"
+echo "Host recordsxml2cpp: $HOST_RECORDSXML2CPP"
 
 # ------------------------------------------------------------------
 # 3. Boost 1.86 headers (build-time only, not stored in cached prefix)
@@ -322,6 +328,7 @@ fi
     "${EIGEN_ARGS[@]}" \
     -DPRODUCTSET=ANDROID_CALLIGRA \
     -DCALLIGRA_ANDROID_RNG2CPP_HOST="$HOST_RNG2CPP" \
+    -DCALLIGRA_ANDROID_RECORDSXML2CPP_HOST="$HOST_RECORDSXML2CPP" \
     -DBOOST_ROOT="$BOOST_ROOT" \
     -DBoost_INCLUDE_DIR="$BOOST_ROOT" \
     -DBoost_NO_SYSTEM_PATHS=ON \

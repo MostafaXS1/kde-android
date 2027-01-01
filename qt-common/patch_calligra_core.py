@@ -333,6 +333,9 @@ endif ()
 if(ANDROID AND NOT CALLIGRA_ANDROID_RNG2CPP_HOST)
     message(FATAL_ERROR "CALLIGRA_ANDROID_RNG2CPP_HOST must point to a host-built rng2cpp")
 endif()
+if(ANDROID AND NOT CALLIGRA_ANDROID_RECORDSXML2CPP_HOST)
+    message(FATAL_ERROR "CALLIGRA_ANDROID_RECORDSXML2CPP_HOST must point to a host-built recordsxml2cpp")
+endif()
 ''',
         "root Perl/Qt6Keychain/Boost deps",
         "# CALLIGRA_ANDROID_CORE_DEPS",
@@ -487,6 +490,110 @@ add_custom_target(writeodf.h-target DEPENDS writeodf.h)
             raise SystemExit("ERROR: writeodf CMake anchor not found")
         write_file.write_text(text.replace(old, new, 1), encoding="utf-8")
         msg("patched writeodf host rng2cpp")
+
+    # filters/sheets/excel: run host recordsxml2cpp instead of cross-built tool.
+    sidewinder_cmake = root / "filters/sheets/excel/sidewinder/CMakeLists.txt"
+    stext = sidewinder_cmake.read_text(encoding="utf-8")
+    if "# CALLIGRA_ANDROID_RECORDSXML2CPP" not in stext:
+        old_side = '''add_executable(recordsxml2cpp recordsxml2cpp.cpp)
+target_link_libraries(recordsxml2cpp Qt6::Core Qt6::Xml)
+
+add_custom_command(
+    OUTPUT records.cpp
+    COMMAND recordsxml2cpp ${CMAKE_CURRENT_SOURCE_DIR}/records.xml
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/records.xml recordsxml2cpp
+    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+    VERBATIM)
+'''
+        new_side = '''# CALLIGRA_ANDROID_RECORDSXML2CPP
+if(ANDROID)
+    add_custom_command(
+        OUTPUT records.cpp
+        COMMAND ${CALLIGRA_ANDROID_RECORDSXML2CPP_HOST} ${CMAKE_CURRENT_SOURCE_DIR}/records.xml
+        DEPENDS ${CALLIGRA_ANDROID_RECORDSXML2CPP_HOST} ${CMAKE_CURRENT_SOURCE_DIR}/records.xml
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+        VERBATIM)
+else()
+    add_executable(recordsxml2cpp recordsxml2cpp.cpp)
+    target_link_libraries(recordsxml2cpp Qt6::Core Qt6::Xml)
+    add_custom_command(
+        OUTPUT records.cpp
+        COMMAND recordsxml2cpp ${CMAKE_CURRENT_SOURCE_DIR}/records.xml
+        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/records.xml recordsxml2cpp
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+        VERBATIM)
+endif()
+'''
+        if old_side not in stext:
+            raise SystemExit("ERROR: sidewinder recordsxml2cpp CMake anchor not found")
+        stext = stext.replace(old_side, new_side, 1)
+        old_exe = '''add_executable(sidewinder ${sidewinder_SRCS})
+
+target_link_libraries(sidewinder mso calligrasheetscore Qt6::Core Qt6::Gui koodf)
+'''
+        new_exe = '''# CALLIGRA_ANDROID_SKIP_SIDEWINDER_EXE
+if(NOT ANDROID)
+    add_executable(sidewinder ${sidewinder_SRCS})
+    target_link_libraries(sidewinder mso calligrasheetscore Qt6::Core Qt6::Gui koodf)
+endif()
+'''
+        if old_exe not in stext:
+            raise SystemExit("ERROR: sidewinder executable CMake anchor not found")
+        stext = stext.replace(old_exe, new_exe, 1)
+        sidewinder_cmake.write_text(stext, encoding="utf-8")
+        msg("patched sidewinder host recordsxml2cpp + skip debug exe")
+
+    for excel_sub in ("export", "import"):
+        excel_cmake = root / f"filters/sheets/excel/{excel_sub}/CMakeLists.txt"
+        etext = excel_cmake.read_text(encoding="utf-8")
+        if "# CALLIGRA_ANDROID_RECORDSXML2CPP" in etext:
+            continue
+        old_cmd = '''add_custom_command(
+    OUTPUT records.cpp
+    COMMAND recordsxml2cpp ${CMAKE_CURRENT_SOURCE_DIR}/../sidewinder/records.xml
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../sidewinder/records.xml recordsxml2cpp
+    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+    VERBATIM)
+'''
+        new_cmd = '''# CALLIGRA_ANDROID_RECORDSXML2CPP
+if(ANDROID)
+    add_custom_command(
+        OUTPUT records.cpp
+        COMMAND ${CALLIGRA_ANDROID_RECORDSXML2CPP_HOST} ${CMAKE_CURRENT_SOURCE_DIR}/../sidewinder/records.xml
+        DEPENDS ${CALLIGRA_ANDROID_RECORDSXML2CPP_HOST} ${CMAKE_CURRENT_SOURCE_DIR}/../sidewinder/records.xml
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+        VERBATIM)
+else()
+    add_custom_command(
+        OUTPUT records.cpp
+        COMMAND recordsxml2cpp ${CMAKE_CURRENT_SOURCE_DIR}/../sidewinder/records.xml
+        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../sidewinder/records.xml recordsxml2cpp
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+        VERBATIM)
+endif()
+'''
+        if old_cmd not in etext:
+            raise SystemExit(f"ERROR: excel {excel_sub} recordsxml2cpp CMake anchor not found")
+        excel_cmake.write_text(etext.replace(old_cmd, new_cmd, 1), encoding="utf-8")
+        msg(f"patched excel/{excel_sub} host recordsxml2cpp")
+
+    # Skip unused standalone ppttoodp debug executable on Android.
+    ppt_cmake = root / "filters/stage/powerpoint/CMakeLists.txt"
+    pt = ppt_cmake.read_text(encoding="utf-8")
+    if "# CALLIGRA_ANDROID_SKIP_PPTTOODP_EXE" not in pt:
+        old_ppt = '''add_executable(ppttoodp ppttoodpmain.cpp)
+target_link_libraries(ppttoodp ppttoodplib)
+'''
+        new_ppt = '''# CALLIGRA_ANDROID_SKIP_PPTTOODP_EXE
+if(NOT ANDROID)
+    add_executable(ppttoodp ppttoodpmain.cpp)
+    target_link_libraries(ppttoodp ppttoodplib)
+endif()
+'''
+        if old_ppt not in pt:
+            raise SystemExit("ERROR: ppttoodp CMake anchor not found")
+        ppt_cmake.write_text(pt.replace(old_ppt, new_ppt, 1), encoding="utf-8")
+        msg("patched skip unused ppttoodp executable")
 
     # Skip desktop application executables on Android (data/parts still built).
     replace_exact(
