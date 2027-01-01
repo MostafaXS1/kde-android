@@ -277,10 +277,10 @@ p = Path(sys.argv[1])
 t = p.read_text(encoding="utf-8")
 old = "    add_definitions(-DHAVE_PTHREAD=1 -DUNIX=1 -DHAVE_STDINCLUDES=1 -DHAS_WCHAR=1)"
 new = "    add_definitions(-DHAVE_PTHREAD=1 -DUNIX=1 -DHAVE_STDINCLUDES=1 -DHAS_WCHAR=1 -DHAVE_MBSTATE_T=1)"
-if old in t and "-DHAVE_MBSTATE_T=1" not in t:
+if old in t:
     p.write_text(t.replace(old, new, 1), encoding="utf-8")
     print("DjVuLibre CMakeLists.txt: enabled HAVE_MBSTATE_T for Android bionic")
-elif "-DHAVE_MBSTATE_T=1" not in t:
+elif new not in t:
     raise SystemExit("ERROR: DjVuLibre HAVE_PTHREAD anchor not found")
 PY
     cmake "${CMAKE_COMMON[@]}" \
