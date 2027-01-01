@@ -2165,11 +2165,27 @@ def patch_wiview(root: Path) -> None:
             "#include <QQuickItem>\n"
             "// KSTARS_ANDROID_WIVIEW\n"
             "#ifdef Q_OS_ANDROID\n"
+            "#include <QQmlEngine>\n"
             "#include <QQuickWidget>\n"
             "#else\n"
             "#include <QQuickView>\n"
             "#endif\n",
             "wiview.cpp QQuick include",
+        )
+        ctext = replace_exact(
+            ctext,
+            "    m_Ctxt = m_BaseView->rootContext();\n",
+            "    m_Ctxt = m_BaseView->rootContext();\n"
+            "#ifdef Q_OS_ANDROID\n"
+            "    if (QQmlEngine *qmlEngine = m_BaseView->engine()) {\n"
+            "        const QString homeDir = QString::fromLocal8Bit(qgetenv(\"HOME\"));\n"
+            "        if (!homeDir.isEmpty()) {\n"
+            "            qmlEngine->addImportPath(homeDir + QStringLiteral(\"/qml\"));\n"
+            "            qmlEngine->addImportPath(homeDir + QStringLiteral(\"/imports\"));\n"
+            "        }\n"
+            "    }\n"
+            "#endif\n",
+            "wiview.cpp Android QML import path",
         )
         ctext = replace_exact(
             ctext,

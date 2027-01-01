@@ -12,7 +12,6 @@
 
 #ifdef Q_OS_ANDROID
 #include <QJniObject>
-#include <QQmlEngine>
 #include <jni.h>
 #endif
 
@@ -48,14 +47,6 @@ void setupApplication(QApplication &app)
     plasma_android::setupIconThemePaths();
     QIcon::setThemeName(QStringLiteral("breeze-dark"));
     QIcon::setFallbackThemeName(QStringLiteral("breeze"));
-    const QString qmlDir = home + QStringLiteral("/qml");
-    if (QDir(qmlDir).exists()) {
-        QQmlEngine::addImportPath(qmlDir);
-    }
-    const QString importsDir = home + QStringLiteral("/imports");
-    if (QDir(importsDir).exists()) {
-        QQmlEngine::addImportPath(importsDir);
-    }
     plasma_android::setupPlasmaAndPopupWM(app);
 #else
     Q_UNUSED(app);

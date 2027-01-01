@@ -347,16 +347,22 @@ jobs:
             sleep $(( 1 + RANDOM % 10 ))
           fi
           PULLED=0
-          for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
-            if docker pull invent-registry.kde.org/sysadmin/ci-images/android-qt611-ci:latest; then
+          PULL_LOG="$(mktemp)"
+          for i in 1 2 3 4 5 6; do
+            if docker pull invent-registry.kde.org/sysadmin/ci-images/android-qt611-ci:latest 2>&1 | tee "$PULL_LOG"; then
               PULLED=1
               break
             fi
-            WAIT=$(( i * 10 + RANDOM % 10 ))
-            if [ "$WAIT" -gt 90 ]; then WAIT=90; fi
+            if grep -q "403 Forbidden" "$PULL_LOG"; then
+              echo "docker pull got 403 Forbidden on attempt $i; aborting early for fresh-runner retry"
+              break
+            fi
+            WAIT=$(( i * 8 + RANDOM % 10 ))
+            if [ "$WAIT" -gt 45 ]; then WAIT=45; fi
             echo "docker pull attempt $i failed; retrying in ${WAIT}s..."
             sleep "$WAIT"
           done
+          rm -f "$PULL_LOG"
           test "$PULLED" = 1
           df -h
 
