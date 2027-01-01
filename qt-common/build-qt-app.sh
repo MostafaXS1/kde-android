@@ -409,6 +409,19 @@ else
 fi
 bash "$ADAPTER/prepare.sh" "$APP_NAME" "$APP_TITLE" "$APP_SRC" release
 
+# Stage shared All Files Access permission helper before the first CMake/Gradle APK pass
+# (the Qt Android 'all' target builds an intermediate APK during Stage 3).
+SHARED_JAVA_PKG_DIR="$APP_SRC/$ANDROID_PKG_DIR"
+if [[ -f "$COMMON/android/java/com/anything/common/StoragePermissionHelper.java" ]]; then
+    mkdir -p "$SHARED_JAVA_PKG_DIR/src/com/anything/common"
+    cp -f "$COMMON/android/java/com/anything/common/StoragePermissionHelper.java" \
+        "$SHARED_JAVA_PKG_DIR/src/com/anything/common/StoragePermissionHelper.java"
+    echo "Staged shared StoragePermissionHelper.java into $SHARED_JAVA_PKG_DIR/src/com/anything/common/"
+else
+    echo "ERROR: Missing shared helper $COMMON/android/java/com/anything/common/StoragePermissionHelper.java" >&2
+    exit 1
+fi
+
 # Convert splash-background.webp -> RGBA PNG (ensures Qt6 ES3 QQuickImage never rejects RGB888/WebP)
 # and update icons.qrc + Splash.qml + Simplesplash.qml.
 if [[ -f "$APP_SRC/data/pics/splash-background.webp" ]]; then
