@@ -272,6 +272,12 @@ PY
             mkdir -p "/home/user/${CRAFT_ROOT_NAME}"
             cp -a "$CRAFT_ROOT/." "/home/user/${CRAFT_ROOT_NAME}/" || true
         fi
+        # Initialize Craft's blueprint repositories (craft/craft-blueprints-kde) before installing packages
+        python3 craftmaster/CraftMaster.py \
+            --config craft-ci/qt6/CraftConfig.ini \
+            --config-override "$CRAFT_INI" \
+            --target "$CRAFT_TARGET" \
+            -c -i craft || true
         for pkg in "${EXTRA_CRAFT_PKGS[@]}"; do
             python3 craftmaster/CraftMaster.py \
                 --config craft-ci/qt6/CraftConfig.ini \
