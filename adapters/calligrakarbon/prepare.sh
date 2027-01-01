@@ -46,6 +46,9 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+find_package(ECM REQUIRED NO_MODULE)
+list(APPEND CMAKE_MODULE_PATH "${ECM_MODULE_PATH}")
+
 if(NOT DEFINED CALLIGRA_CORE_PREFIX OR CALLIGRA_CORE_PREFIX STREQUAL "")
     if(DEFINED ENV{CALLIGRA_CORE_PREFIX})
         set(CALLIGRA_CORE_PREFIX "$ENV{CALLIGRA_CORE_PREFIX}")
@@ -56,7 +59,7 @@ if(NOT CALLIGRA_CORE_PREFIX OR NOT EXISTS "${CALLIGRA_CORE_PREFIX}/lib/libkomain
 endif()
 
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Network PrintSupport Svg Widgets Xml)
-find_package(KF6 REQUIRED COMPONENTS Completion Config ConfigCore CoreAddons GuiAddons I18n IconThemes TextWidgets WidgetsAddons XmlGui)
+find_package(KF6 REQUIRED COMPONENTS Completion Config CoreAddons GuiAddons I18n IconThemes TextWidgets WidgetsAddons XmlGui)
 
 qt_add_executable(calligrakarbon
     src/main.cpp
@@ -99,7 +102,7 @@ target_include_directories(calligrakarbon PRIVATE ${_calligra_inc_priority})
 target_link_directories(calligrakarbon PRIVATE "${CALLIGRA_CORE_PREFIX}/lib")
 target_link_libraries(calligrakarbon PRIVATE
     Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::PrintSupport Qt6::Svg Qt6::Xml
-    KF6::Completion KF6::ConfigCore KF6::Config KF6::CoreAddons KF6::GuiAddons KF6::I18n KF6::IconThemes KF6::TextWidgets KF6::WidgetsAddons KF6::XmlGui
+    KF6::Completion KF6::ConfigCore KF6::CoreAddons KF6::GuiAddons KF6::I18n KF6::IconThemes KF6::TextWidgets KF6::WidgetsAddons KF6::XmlGui
     "${CALLIGRA_CORE_PREFIX}/lib/libkomain.so"
 )
 CMAKE_EOF

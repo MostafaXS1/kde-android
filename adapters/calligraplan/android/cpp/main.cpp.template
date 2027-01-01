@@ -1,0 +1,49 @@
+#include <KoApplication.h>
+#include <kptfactory.h>
+#include <KAboutData>
+#include <KLocalizedString>
+#include <QByteArray>
+#include <QLoggingCategory>
+#include <QString>
+
+#ifdef Q_OS_ANDROID
+#include "@@APP_BRIDGE_HEADER@@"
+#endif
+
+// CALLIGRAPLAN_ANDROID_MAIN_TEMPLATE
+static KAboutData *newAndroidAboutData()
+{
+    auto *aboutData = new KAboutData(QStringLiteral("@@APP_COMPONENT@@"),
+                                     i18nc("application name", "@@APP_TITLE@@"),
+                                     QStringLiteral("@@APP_VERSION@@"),
+                                     i18n("@@APP_DESCRIPTION@@"),
+                                     KAboutLicense::GPL,
+                                     i18n("Calligra Plan 4.x Android port"),
+                                     QString(),
+                                     QStringLiteral("https://www.calligra.org/plan/"));
+    aboutData->setProductName(QStringLiteral("@@APP_COMPONENT@@"));
+    aboutData->setOrganizationDomain(QStringLiteral("kde.org"));
+    aboutData->setDesktopFileName(QStringLiteral("@@APP_DESKTOP@@"));
+    return aboutData;
+}
+
+int main(int argc, char **argv)
+{
+    QLoggingCategory::setFilterRules(QStringLiteral("calligra.*.debug=false\ncalligra.*.warning=true"));
+    KoApplication app(QByteArrayLiteral("@@APP_MIME@@"),
+                      QStringLiteral("@@APP_DESKTOP@@"),
+                      newAndroidAboutData,
+                      argc,
+                      argv);
+    KLocalizedString::setApplicationDomain("@@APP_COMPONENT@@");
+#ifdef Q_OS_ANDROID
+    @@APP_BRIDGE_NS@@::setupApplication(app);
+#endif
+    if (!app.start(KPlato::Factory::global())) {
+        return 1;
+    }
+#ifdef Q_OS_ANDROID
+    @@APP_BRIDGE_NS@@::markReady();
+#endif
+    return KoApplication::exec();
+}

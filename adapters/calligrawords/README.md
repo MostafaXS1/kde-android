@@ -9,10 +9,11 @@ shared `qt-common/` Calligra core cache.
 - Core libs/plugins from shared Calligra 4.x (27.03.70) per-ABI cache: `komain`,
   `flake`, `kotext`, `kotextlayout`, `wordsprivate`, `kowidgets`, `koformula`,
   `koodf`/`koodf2`/`koodfreader`, `komsooxml`/`mso`, `kovectorimage`, etc.
-- Filters: ODF `.odt`/`.ott`, OOXML `.docx` import/export, legacy `.doc` (wv2),
-  RTF import (QRtfReader), plain text import/export, HTML/EPUB/MOBI/Wiki export,
-  ASCII, Applixword (plus optional external WordPerfect/Works filters when
-  available; disabled cleanly on Android).
+- Filters: ODF `.odt`/`.ott`, OOXML `.docx` import/export, RTF import
+  (QRtfReader), plain text import/export, HTML/EPUB/MOBI/Wiki export, ASCII,
+  Applixword (legacy `.doc` wv2 and optional external WordPerfect/Works
+  filters are disabled cleanly on Android; Bionic iconv lacks modern
+  UNICODELITTLE/UNICODEBIG conversions).
 - Bundled templates (`Normal/A4..Resume`), styles, palettes, cursors, icons,
   KXMLGUI `.rc` resources (Qt resource), Breeze Dark `.rcc`, Breeze 6 `QStyle`,
   `PlasmaPopupWM` in-window topbar/dialog manager, `PlasmaInsetsHelper`, Android

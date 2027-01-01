@@ -1,0 +1,644 @@
+package com.anything.calligraplan;
+
+import android.app.Activity;
+import android.content.ContentResolver;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.OpenableColumns;
+import android.widget.Toast;
+import java.util.Locale;
+import android.content.res.AssetManager;
+import android.content.res.Configuration;
+import android.os.Build;
+import android.os.Bundle;
+import android.system.Os;
+import android.util.Log;
+import android.view.HapticFeedbackConstants;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
+
+import com.anything.common.PlasmaInsetsHelper;
+import com.anything.common.StoragePermissionHelper;
+
+import org.qtproject.qt.android.bindings.QtActivity;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+
+/**
+ * Qt6 Activity host for Calligra Plan on Android.
+ * Configures writable POSIX XDG/HOME/TMPDIR env vars before native libraries load, extracts
+ * Breeze Dark icons (.rcc), Plan icons and bundled Plan data
+ * (templates, reports, data, icons, KXMLGUI .rc resources) into filesDir (Qt's Android QStandardPaths::AppDataLocation), wires
+ * OnBackInvokedCallback -> JNI nativeHandleBack, and manages sticky immersive mode
+ * (configurable via Android Settings dialog).
+ */
+public class CalligraPlanActivity extends QtActivity {
+    private static final String TAG = "calligraplanAndroid";
+    private static final String PREFS_ASSETS = "calligraplan_assets";
+    private static final String PREFS_SETTINGS = "calligraplan_android_settings";
+    private static final String KEY_ASSETS_VERSION = "extracted_version_v1";
+    private static final String KEY_IMMERSIVE = "immersive_mode";
+    private static final String KEY_LONG_PRESS_MS = "long_press_ms";
+
+    public static final int DEFAULT_LONG_PRESS_MS = 500;
+    public static final int MIN_LONG_PRESS_MS = 135;
+    public static final int MAX_LONG_PRESS_MS = 4000;
+    // CALLIGRA_ANDROID_ASSET_MAPPINGS
+    private static final String[][] ASSET_MAPPINGS = {
+            {"icons", "icons"},
+            {"share", ""},
+            {"share/calligraplan", ""}
+    };
+    private static final String[] ALLOWED_EXTENSIONS = {
+            ".plan", ".kplato", ".planner"
+    };
+    private static final String[] ALLOWED_MIME_TYPES = {
+            "application/x-vnd.kde.plan",
+            "application/x-vnd.kde.kplato",
+            "application/x-planner"
+    };
+
+    private static native boolean nativeHandleBack();
+    private static native void openIntent(String uri);
+
+    private static volatile CalligraPlanActivity sInstance;
+    private static volatile boolean sImmersiveMode = true;
+    private static volatile int sLongPressMs = DEFAULT_LONG_PRESS_MS;
+    private static volatile String sPendingUri = null;
+    private static volatile int sUriRetryCount = 0;
+    private boolean mInApplyImmersive = false;
+    private long mLastSyncImmersiveMs = 0L;
+    private final Runnable mImmersiveReapplyTask = () -> {
+        if (sImmersiveMode) {
+            applyImmersiveMode();
+        }
+    };
+
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        sInstance = this;
+        loadAndroidSettings();
+        try {
+            extractAssetsIfNeeded();
+            configureEnvironment();
+        } catch (Throwable t) {
+            Log.e(TAG, "Pre-init failed", t);
+        }
+
+        super.onCreate(savedInstanceState);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            getWindow().setDecorFitsSystemWindows(!sImmersiveMode);
+            getWindow().getDecorView().setOnApplyWindowInsetsListener((v, insets) -> {
+                if (sImmersiveMode && !mInApplyImmersive
+                        && (insets.isVisible(WindowInsets.Type.statusBars())
+                            || insets.isVisible(WindowInsets.Type.navigationBars())
+                            || insets.isVisible(WindowInsets.Type.captionBar()))) {
+                    long now = android.os.SystemClock.uptimeMillis();
+                    if (now - mLastSyncImmersiveMs >= 25L) {
+                        mLastSyncImmersiveMs = now;
+                        applyImmersiveMode();
+                    }
+                    v.removeCallbacks(mImmersiveReapplyTask);
+                    v.post(mImmersiveReapplyTask);
+                }
+                return v.onApplyWindowInsets(insets);
+            });
+        }
+        applyImmersiveMode();
+        PlasmaInsetsHelper.install(this);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                    () -> {
+                        boolean handled = false;
+                        try {
+                            handled = nativeHandleBack();
+                        } catch (Throwable ignored) {
+                        }
+                        if (!handled) {
+                            moveTaskToBack(true);
+                        }
+                    });
+        }
+        getWindow().getDecorView().postDelayed(() -> {
+            if (sImmersiveMode) applyImmersiveMode();
+        }, 800);
+        getWindow().getDecorView().postDelayed(() -> {
+            if (sImmersiveMode) applyImmersiveMode();
+        }, 2500);
+
+        handleViewIntent(getIntent());
+        StoragePermissionHelper.onActivityCreated(this);
+    }
+
+    @Override
+    protected void onDestroy() {
+        StoragePermissionHelper.onActivityDestroyed(this);
+        if (sInstance == this) {
+            sInstance = null;
+        }
+        super.onDestroy();
+    }
+
+    private void loadAndroidSettings() {
+        SharedPreferences prefs = getSharedPreferences(PREFS_SETTINGS, MODE_PRIVATE);
+        sImmersiveMode = prefs.getBoolean(KEY_IMMERSIVE, true);
+        int stored = prefs.getInt(KEY_LONG_PRESS_MS, DEFAULT_LONG_PRESS_MS);
+        sLongPressMs = clampLongPress(stored);
+        File lpFile = new File(getFilesDir(), "long_press_ms.txt");
+        if (lpFile.isFile()) {
+            try (InputStream in = new FileInputStream(lpFile)) {
+                byte[] buf = new byte[32];
+                int n = in.read(buf);
+                if (n > 0) {
+                    int fileVal = Integer.parseInt(new String(buf, 0, n, "UTF-8").trim());
+                    sLongPressMs = clampLongPress(fileVal);
+                }
+            } catch (Throwable ignored) {
+            }
+        } else {
+            writeLongPressFile(sLongPressMs);
+        }
+        Log.i(TAG, "Loaded Android settings: immersive=" + sImmersiveMode + " longPressMs=" + sLongPressMs);
+    }
+
+    private static int clampLongPress(int ms) {
+        return Math.max(MIN_LONG_PRESS_MS, Math.min(MAX_LONG_PRESS_MS, ms));
+    }
+
+    private void writeLongPressFile(int ms) {
+        File lpFile = new File(getFilesDir(), "long_press_ms.txt");
+        try (FileOutputStream out = new FileOutputStream(lpFile)) {
+            out.write(String.valueOf(ms).getBytes("UTF-8"));
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public static boolean isImmersiveEnabled() {
+        return sImmersiveMode;
+    }
+
+    public static void setImmersiveEnabled(final boolean enabled) {
+        sImmersiveMode = enabled;
+        final CalligraPlanActivity act = sInstance;
+        if (act == null) {
+            return;
+        }
+        act.getSharedPreferences(PREFS_SETTINGS, MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_IMMERSIVE, enabled)
+                .apply();
+        act.runOnUiThread(() -> {
+            Log.i(TAG, "Applying immersive mode=" + enabled);
+            act.applyImmersiveMode();
+        });
+    }
+
+    public static int getLongPressMs() {
+        return sLongPressMs;
+    }
+
+    public static void setLongPressMs(int ms) {
+        int clamped = clampLongPress(ms);
+        sLongPressMs = clamped;
+        final CalligraPlanActivity act = sInstance;
+        if (act == null) {
+            return;
+        }
+        act.getSharedPreferences(PREFS_SETTINGS, MODE_PRIVATE)
+                .edit()
+                .putInt(KEY_LONG_PRESS_MS, clamped)
+                .apply();
+        act.writeLongPressFile(clamped);
+        Log.i(TAG, "Updated long-press right-click delay=" + clamped + "ms");
+    }
+
+    public static void reapplyImmersiveMode() {
+        final CalligraPlanActivity act = sInstance;
+        if (act == null || !sImmersiveMode) {
+            return;
+        }
+        act.runOnUiThread(() -> {
+            if (!sImmersiveMode) return;
+            act.applyImmersiveMode();
+            act.getWindow().getDecorView().postDelayed(() -> {
+                if (sImmersiveMode) act.applyImmersiveMode();
+            }, 80);
+            act.getWindow().getDecorView().postDelayed(() -> {
+                if (sImmersiveMode) act.applyImmersiveMode();
+            }, 250);
+        });
+    }
+
+    public static void performLongPressHaptic() {
+        final CalligraPlanActivity act = sInstance;
+        if (act == null) {
+            return;
+        }
+        act.runOnUiThread(() -> {
+            try {
+                act.getWindow().getDecorView().performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            } catch (Throwable ignored) {
+            }
+        });
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event != null) {
+            int meta = event.getMetaState();
+            int norm = meta;
+            if ((meta & (KeyEvent.META_CTRL_LEFT_ON | KeyEvent.META_CTRL_RIGHT_ON)) != 0) {
+                norm |= KeyEvent.META_CTRL_ON;
+            }
+            if ((meta & (KeyEvent.META_SHIFT_LEFT_ON | KeyEvent.META_SHIFT_RIGHT_ON)) != 0) {
+                norm |= KeyEvent.META_SHIFT_ON;
+            }
+            if ((meta & (KeyEvent.META_ALT_LEFT_ON | KeyEvent.META_ALT_RIGHT_ON)) != 0) {
+                norm |= KeyEvent.META_ALT_ON;
+            }
+            if (norm != meta) {
+                event = new KeyEvent(
+                        event.getDownTime(),
+                        event.getEventTime(),
+                        event.getAction(),
+                        event.getKeyCode(),
+                        event.getRepeatCount(),
+                        norm,
+                        event.getDeviceId(),
+                        event.getScanCode(),
+                        event.getFlags(),
+                        event.getSource());
+            }
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        applyImmersiveMode();
+        getWindow().getDecorView().postDelayed(this::applyImmersiveMode, 300);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        applyImmersiveMode();
+        getWindow().getDecorView().postDelayed(this::applyImmersiveMode, 500);
+        StoragePermissionHelper.onActivityResumed(this);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            applyImmersiveMode();
+            getWindow().getDecorView().postDelayed(this::applyImmersiveMode, 300);
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (intent != null) {
+            setIntent(intent);
+            handleViewIntent(intent);
+        }
+    }
+
+    private static boolean isAllowedCalligraMime(String mimeType) {
+        if (mimeType == null) return false;
+        String normalized = mimeType.trim().toLowerCase(Locale.US);
+        final int semi = normalized.indexOf(';');
+        if (semi >= 0) normalized = normalized.substring(0, semi).trim();
+        for (String allowed : ALLOWED_MIME_TYPES) {
+            if (normalized.equals(allowed)) return true;
+        }
+        return false;
+    }
+
+    private static String stripQueryFragment(String value) {
+        if (value == null) return null;
+        String lowered = value.toLowerCase(Locale.US);
+        final int q = lowered.indexOf('?');
+        if (q >= 0) lowered = lowered.substring(0, q);
+        final int f = lowered.indexOf('#');
+        if (f >= 0) lowered = lowered.substring(0, f);
+        return lowered;
+    }
+
+    private static boolean hasAllowedExtension(String value) {
+        final String lowered = stripQueryFragment(value);
+        if (lowered == null) return false;
+        for (String ext : ALLOWED_EXTENSIONS) {
+            if (lowered.endsWith(ext)) return true;
+        }
+        return false;
+    }
+
+    private static boolean hasExplicitExtension(String value) {
+        final String lowered = stripQueryFragment(value);
+        if (lowered == null) return false;
+        final int slash = lowered.lastIndexOf('/');
+        final String name = slash >= 0 ? lowered.substring(slash + 1) : lowered;
+        final int dot = name.lastIndexOf('.');
+        return dot > 0 && dot < name.length() - 1;
+    }
+
+    private String resolveDisplayName(Uri uri) {
+        if (uri == null || !"content".equalsIgnoreCase(uri.getScheme())) return null;
+        try (Cursor cursor = getContentResolver().query(
+                uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                final int index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (index >= 0) return cursor.getString(index);
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "Unable to query display name for " + uri, t);
+        }
+        return null;
+    }
+
+    private boolean isSupportedCalligraUri(Uri uri, String mimeType) {
+        if (uri == null) return false;
+        final String path = uri.getPath();
+        final String lastSegment = uri.getLastPathSegment();
+        final String displayName = resolveDisplayName(uri);
+        if (hasExplicitExtension(displayName)) return hasAllowedExtension(displayName);
+        if (hasExplicitExtension(lastSegment)) return hasAllowedExtension(lastSegment);
+        if (hasExplicitExtension(path)) return hasAllowedExtension(path);
+        if (hasAllowedExtension(displayName) || hasAllowedExtension(lastSegment) || hasAllowedExtension(path)) {
+            return true;
+        }
+        return isAllowedCalligraMime(mimeType);
+    }
+
+    private void handleViewIntent(Intent intent) {
+        if (intent == null) return;
+        String action = intent.getAction();
+        if (!Intent.ACTION_VIEW.equals(action) && !Intent.ACTION_EDIT.equals(action)) return;
+        Uri data = intent.getData();
+        if (data == null) return;
+        final String mimeType = intent.getType();
+        if (!isSupportedCalligraUri(data, mimeType)) {
+            final String message = "Unsupported file type for Calligra Plan";
+            Log.w(TAG, message + ": uri=" + data + " mime=" + mimeType);
+            Toast.makeText(getApplicationContext(), message, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String resolved = resolveIntentUri(data, Intent.ACTION_EDIT.equals(action));
+        if (resolved != null && !resolved.isEmpty()) {
+            deliverUri(resolved);
+        }
+    }
+
+    private String resolveIntentUri(Uri data, boolean forEdit) {
+        try {
+            String scheme = data.getScheme();
+            if ("file".equalsIgnoreCase(scheme)) {
+                String path = data.getPath();
+                if (path != null && !path.isEmpty()) {
+                    return Uri.fromFile(new File(path)).toString();
+                }
+                return data.toString();
+            }
+            if ("content".equalsIgnoreCase(scheme)) {
+                return importContentUri(data);
+            }
+        } catch (Throwable error) {
+            Log.w(TAG, "Failed to resolve intent URI: " + data, error);
+        }
+        return data.toString();
+    }
+
+    private String importContentUri(Uri uri) throws IOException {
+        String displayName = resolveDisplayName(uri);
+        String mime = null;
+        ContentResolver resolver = getContentResolver();
+        try {
+            mime = resolver.getType(uri);
+        } catch (Throwable ignored) {
+        }
+        if (displayName == null || displayName.trim().isEmpty()) {
+            String ext = ALLOWED_EXTENSIONS.length > 0 ? ALLOWED_EXTENSIONS[0] : ".bin";
+            displayName = "intent" + ext;
+        }
+        displayName = displayName.replace('/', '_').replace('\\', '_').replace('\0', '_').trim();
+        if (displayName.isEmpty()) {
+            displayName = "intent" + (ALLOWED_EXTENSIONS.length > 0 ? ALLOWED_EXTENSIONS[0] : ".bin");
+        }
+        File importsDir = new File(getFilesDir(), "imports");
+        if (!importsDir.isDirectory() && !importsDir.mkdirs()) {
+            throw new IOException("Cannot create " + importsDir);
+        }
+        File dest = new File(importsDir, displayName);
+        if (dest.exists()) {
+            String stem = displayName;
+            String ext = "";
+            int dot = displayName.lastIndexOf('.');
+            if (dot > 0) {
+                stem = displayName.substring(0, dot);
+                ext = displayName.substring(dot);
+            }
+            dest = new File(importsDir, stem + "-" + System.currentTimeMillis() + ext);
+        }
+        try (InputStream in = resolver.openInputStream(uri);
+             OutputStream out = new FileOutputStream(dest)) {
+            if (in == null) {
+                throw new IOException("Cannot open content stream");
+            }
+            byte[] buf = new byte[64 * 1024];
+            int n;
+            while ((n = in.read(buf)) != -1) {
+                out.write(buf, 0, n);
+            }
+        }
+        Log.i(TAG, "Imported content URI to " + dest.getAbsolutePath());
+        return Uri.fromFile(dest).toString();
+    }
+
+    private void deliverUri(final String uri) {
+        sPendingUri = uri;
+        try {
+            openIntent(uri);
+            sPendingUri = null;
+            sUriRetryCount = 0;
+        } catch (UnsatisfiedLinkError e) {
+            if (sUriRetryCount < 40) {
+                sUriRetryCount++;
+                new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                    if (sPendingUri != null) {
+                        deliverUri(sPendingUri);
+                    }
+                }, 250);
+            } else {
+                Log.w(TAG, "Could not deliver intent URI before timeout: " + uri);
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "Failed to deliver intent URI", t);
+        }
+    }
+
+    private void configureEnvironment() throws Exception {
+        File filesDir = getFilesDir();
+        File cacheDir = getCacheDir();
+        String nativeLibDir = getApplicationInfo().nativeLibraryDir;
+        File shareDir = new File(filesDir, "share");
+        File configDir = new File(filesDir, "config");
+        shareDir.mkdirs();
+        configDir.mkdirs();
+        new File(filesDir, "icons").mkdirs();
+        new File(filesDir, "imports").mkdirs();
+
+        Os.setenv("HOME", filesDir.getAbsolutePath(), true);
+        Os.setenv("TMPDIR", cacheDir.getAbsolutePath(), true);
+        Os.setenv("XDG_DATA_HOME", filesDir.getAbsolutePath(), true);
+        Os.setenv("XDG_CONFIG_HOME", configDir.getAbsolutePath(), true);
+        Os.setenv("XDG_CACHE_HOME", cacheDir.getAbsolutePath(), true);
+        Os.setenv("XDG_DATA_DIRS", filesDir.getAbsolutePath(), true);
+        Os.setenv("LD_LIBRARY_PATH", "/system/lib64:" + nativeLibDir, true);
+        Os.setenv("QT_ANDROID_DISABLE_ACCESSIBILITY", "1", true);
+        Log.i(TAG, "Configured Calligra Plan env HOME=" + filesDir + " nativeLibDir=" + nativeLibDir);
+    }
+
+    private void extractAssetsIfNeeded() {
+        String versionTag = getPackageVersionTag();
+        SharedPreferences prefs = getSharedPreferences(PREFS_ASSETS, MODE_PRIVATE);
+        File rccFile = new File(getFilesDir(), "icons/breeze/breeze-icons-dark.rcc");
+        File shellRc = new File(getFilesDir(), "kxmlgui5/calligraplan/calligraplan_shell.rc");
+        File appDataDir = new File(getFilesDir(), "calligraplan");
+        File templatesDir = new File(getFilesDir(), "templates");
+        if (versionTag.equals(prefs.getString(KEY_ASSETS_VERSION, ""))
+                && rccFile.isFile() && shellRc.isFile() && appDataDir.isDirectory()
+                && templatesDir.isDirectory()) {
+            return;
+        }
+        AssetManager assets = getAssets();
+        for (String[] mapping : ASSET_MAPPINGS) {
+            try {
+                copyAssetTree(assets, mapping[0], new File(getFilesDir(), mapping[1]));
+            } catch (IOException e) {
+                Log.w(TAG, "Asset root missing or skipped: " + mapping[0] + " (" + e.getMessage() + ")");
+            }
+        }
+        prefs.edit().putString(KEY_ASSETS_VERSION, versionTag).apply();
+        Log.i(TAG, "Extracted Calligra Plan assets for version " + versionTag);
+    }
+
+    private void copyAssetTree(AssetManager assets, String assetPath, File outFile) throws IOException {
+        String[] children = assets.list(assetPath);
+        if (children != null && children.length > 0) {
+            if (!outFile.isDirectory() && !outFile.mkdirs()) {
+                throw new IOException("Cannot create directory " + outFile);
+            }
+            for (String child : children) {
+                copyAssetTree(assets, assetPath + "/" + child, new File(outFile, child));
+            }
+            return;
+        }
+        File parent = outFile.getParentFile();
+        if (parent != null && !parent.isDirectory()) {
+            parent.mkdirs();
+        }
+        try (InputStream in = assets.open(assetPath);
+             OutputStream out = new FileOutputStream(outFile)) {
+            byte[] buf = new byte[64 * 1024];
+            int n;
+            while ((n = in.read(buf)) != -1) {
+                out.write(buf, 0, n);
+            }
+        }
+    }
+
+    private String getPackageVersionTag() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName + "_" +
+                    getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode();
+        } catch (Throwable ignored) {
+            return "1";
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void applyImmersiveMode() {
+        if (mInApplyImmersive) {
+            return;
+        }
+        mInApplyImmersive = true;
+        try {
+            if (sImmersiveMode) {
+                getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    WindowManager.LayoutParams lp = getWindow().getAttributes();
+                    lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                    getWindow().setAttributes(lp);
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    getWindow().setDecorFitsSystemWindows(false);
+                    WindowInsetsController ctrl = getWindow().getInsetsController();
+                    if (ctrl != null) {
+                        ctrl.hide(WindowInsets.Type.systemBars());
+                        ctrl.setSystemBarsBehavior(
+                                WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                    }
+                } else {
+                    getWindow().getDecorView().setSystemUiVisibility(
+                            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                                    | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                                    | View.SYSTEM_UI_FLAG_FULLSCREEN);
+                }
+                try {
+                    Class<?> rootCls = Class.forName("org.qtproject.qt.android.QtRootLayout");
+                    Object root = rootCls.getDeclaredMethod("findIn", Activity.class)
+                            .invoke(null, this);
+                    if (root != null) {
+                        rootCls.getDeclaredMethod("setContentInsetEnabled", boolean.class)
+                                .invoke(root, Boolean.FALSE);
+                    }
+                } catch (Throwable ignored) {
+                }
+            } else {
+                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    WindowManager.LayoutParams lp = getWindow().getAttributes();
+                    lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
+                    getWindow().setAttributes(lp);
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    getWindow().setDecorFitsSystemWindows(true);
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        getWindow().setStatusBarContrastEnforced(false);
+                        getWindow().setNavigationBarContrastEnforced(false);
+                    }
+                    WindowInsetsController ctrl = getWindow().getInsetsController();
+                    if (ctrl != null) {
+                        ctrl.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_DEFAULT);
+                        ctrl.show(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+                    }
+                } else {
+                    getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+                }
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            mInApplyImmersive = false;
+        }
+        PlasmaInsetsHelper.setImmersive(this, sImmersiveMode);
+    }
+}

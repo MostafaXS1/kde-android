@@ -343,6 +343,8 @@ GSL_PREFIX="${GSL_PREFIX:-$CACHE_DIR/gsl-${ABI_SLUG}}"
 DISCOUNT_PREFIX="${DISCOUNT_PREFIX:-$CACHE_DIR/discount-${ABI_SLUG}}"
 CALLIGRA_CORE_PREFIX="${CALLIGRA_CORE_PREFIX:-$CACHE_DIR/calligra-core-${ABI_SLUG}}"
 export CALLIGRA_CORE_PREFIX
+CALLIGRAPLAN_CORE_PREFIX="${CALLIGRAPLAN_CORE_PREFIX:-$CACHE_DIR/calligraplan-core-${ABI_SLUG}}"
+export CALLIGRAPLAN_CORE_PREFIX
 
 if has_feature kddw; then
     echo "=== Stage 2a: KDDockWidgets 2.4.1 ==="
@@ -413,6 +415,11 @@ if has_feature calligra; then
     echo "=== Stage 2o: Shared Calligra 4.x core / KDiagram / QRtfReader (cached per ABI) ==="
     export KF6_EXTRA_PREFIX EIGEN3_PREFIX GSL_PREFIX
     bash "$COMMON/build_calligra_core.sh" "$CALLIGRA_CORE_PREFIX" "$CRAFT_ROOT" "$ECM_DIR" "$WORK_DIR/calligra-core"
+fi
+if has_feature calligraplan; then
+    echo "=== Stage 2p: Shared Calligra Plan 4.0.1 core / KDiagram (cached per ABI) ==="
+    export KF6_EXTRA_PREFIX
+    bash "$COMMON/build_calligraplan_core.sh" "$CALLIGRAPLAN_CORE_PREFIX" "$CRAFT_ROOT" "$ECM_DIR" "$WORK_DIR/calligraplan-core"
 fi
 
 # ------------------------------------------------------------------
@@ -550,6 +557,7 @@ export EIGEN3_PREFIX="$EIGEN3_PREFIX"
 export GSL_PREFIX="$GSL_PREFIX"
 export DISCOUNT_PREFIX="$DISCOUNT_PREFIX"
 export CALLIGRA_CORE_PREFIX="$CALLIGRA_CORE_PREFIX"
+export CALLIGRAPLAN_CORE_PREFIX="$CALLIGRAPLAN_CORE_PREFIX"
 export BREEZE_PREFIX="$BREEZE_PREFIX"
 export OPENSSL_ROOT_DIR="${OPENSSL_ROOT_DIR:-$CRAFT_ROOT}"
 
@@ -576,6 +584,7 @@ has_feature eigen3 && PREFIX_PATH="$EIGEN3_PREFIX;$PREFIX_PATH"
 has_feature gsl && PREFIX_PATH="$GSL_PREFIX;$PREFIX_PATH"
 has_feature discount && PREFIX_PATH="$DISCOUNT_PREFIX;$PREFIX_PATH"
 has_feature calligra && PREFIX_PATH="$CALLIGRA_CORE_PREFIX;$PREFIX_PATH"
+has_feature calligraplan && PREFIX_PATH="$CALLIGRAPLAN_CORE_PREFIX;$PREFIX_PATH"
 
 EIGEN3_CMAKE_ARGS=()
 if has_feature eigen3; then
@@ -1039,6 +1048,37 @@ if has_feature calligra; then
     echo "Bundled Calligra libs: $(find "$LIBS_DIR" -maxdepth 1 -name '*.so' | wc -l), renamed plugins: ${CALLIGRA_PLUGIN_COUNT}, qsqlite=${QSQLITE_FOUND}"
 fi
 
+# Bundle Calligra Plan core libraries and flattened plugins
+if has_feature calligraplan; then
+    echo "=== Bundling Calligra Plan core libraries & plugins ==="
+    if [[ ! -f "$CALLIGRAPLAN_CORE_PREFIX/.calligraplan-core-ok" ]]; then
+        echo "ERROR: Shared Calligra Plan core prefix missing at $CALLIGRAPLAN_CORE_PREFIX" >&2
+        exit 1
+    fi
+    if [[ ! -d "$CALLIGRAPLAN_CORE_PREFIX/share" ]]; then
+        echo "ERROR: Shared Calligra Plan share assets missing at $CALLIGRAPLAN_CORE_PREFIX/share" >&2
+        exit 1
+    fi
+    while IFS= read -r -d '' f; do
+        cp -f "$f" "$LIBS_DIR/"
+    done < <(find "$CALLIGRAPLAN_CORE_PREFIX/lib" -maxdepth 1 -type f -name '*.so*' -print0 2>/dev/null)
+    CALLIGRAPLAN_PLUGIN_COUNT=0
+    while IFS= read -r -d '' f; do
+        rel="${f#*/plugins/}"
+        subdir="$(dirname "$rel")"
+        base="$(basename "$rel")"
+        prefix="libplugins_${subdir//\//_}_"
+        cp -f "$f" "$LIBS_DIR/${prefix}${base}"
+        CALLIGRAPLAN_PLUGIN_COUNT=$((CALLIGRAPLAN_PLUGIN_COUNT + 1))
+    done < <(find "$CALLIGRAPLAN_CORE_PREFIX" -type f -name '*.so' -path '*/plugins/*' -print0 2>/dev/null)
+    if [[ "$CALLIGRAPLAN_PLUGIN_COUNT" -lt 1 ]]; then
+        echo "ERROR: No Calligra Plan plugins found under $CALLIGRAPLAN_CORE_PREFIX" >&2
+        find "$CALLIGRAPLAN_CORE_PREFIX" -maxdepth 5 -type f -name '*.so' >&2 || true
+        exit 1
+    fi
+    echo "Bundled Calligra Plan libs: $(find "$LIBS_DIR" -maxdepth 1 -name '*.so' | wc -l), renamed plugins: ${CALLIGRAPLAN_PLUGIN_COUNT}"
+fi
+
 echo "=== Collecting transitive runtime libs from CRAFT_ROOT ==="
 READELF="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
 RUNTIME_LIB_ROOTS=("$APP_INSTALL/bin" "$APP_INSTALL/lib" "$BREEZE_STYLE_PREFIX/plugins/styles")
@@ -1053,6 +1093,7 @@ if has_feature poppler; then RUNTIME_LIB_ROOTS+=("$POPPLER_PREFIX/lib"); fi
 if has_feature doc_deps; then RUNTIME_LIB_ROOTS+=("$DOC_DEPS_PREFIX/lib"); fi
 if has_feature discount; then RUNTIME_LIB_ROOTS+=("$DISCOUNT_PREFIX/lib"); fi
 if has_feature calligra; then RUNTIME_LIB_ROOTS+=("$CALLIGRA_CORE_PREFIX/lib"); fi
+if has_feature calligraplan; then RUNTIME_LIB_ROOTS+=("$CALLIGRAPLAN_CORE_PREFIX/lib"); fi
 python3 - "$READELF" "$CRAFT_ROOT/lib" "$LIBS_DIR" "${RUNTIME_LIB_ROOTS[@]}" <<'PY'
 from pathlib import Path
 import re, shutil, subprocess, sys
@@ -1251,9 +1292,12 @@ if missing:
 PY
 fi
 
-if has_feature calligra; then
-    echo "=== Resolving Calligra/KF6_EXTRA/Craft full DT_NEEDED closure ==="
-    python3 - "$READELF" "$LIBS_DIR" "$CALLIGRA_CORE_PREFIX/lib" "$APP_INSTALL/lib" "$CRAFT_ROOT/lib" "$KF6_EXTRA_PREFIX/lib" "$BREEZE_STYLE_PREFIX/plugins/styles" "$POPPLER_PREFIX/lib" "$KDDW_PREFIX/lib" "$KTEXTEDITOR_PREFIX/lib" <<'PY'
+if has_feature calligra || has_feature calligraplan; then
+    echo "=== Resolving Calligra/Plan/KF6_EXTRA/Craft full DT_NEEDED closure ==="
+    CALLIGRA_CLOSURE_ROOTS=()
+    if has_feature calligra; then CALLIGRA_CLOSURE_ROOTS+=("$CALLIGRA_CORE_PREFIX/lib"); fi
+    if has_feature calligraplan; then CALLIGRA_CLOSURE_ROOTS+=("$CALLIGRAPLAN_CORE_PREFIX/lib"); fi
+    python3 - "$READELF" "$LIBS_DIR" "${CALLIGRA_CLOSURE_ROOTS[@]}" "$APP_INSTALL/lib" "$CRAFT_ROOT/lib" "$KF6_EXTRA_PREFIX/lib" "$BREEZE_STYLE_PREFIX/plugins/styles" "$POPPLER_PREFIX/lib" "$KDDW_PREFIX/lib" "$KTEXTEDITOR_PREFIX/lib" <<'PY'
 from pathlib import Path
 import re, shutil, subprocess, sys
 

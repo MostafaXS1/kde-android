@@ -40,6 +40,7 @@ All build scripts, patches, and exact dependency versions used to produce the AP
 | **KStars** (`3.8.7` upstream / `27.03.70` Android versionName) and bundled astronomical data | GPL-2.0-or-later (data includes public-domain Tycho-2/NOMAD/OpenNGC entries and GPLv2+-compatible Stellarium sky cultures) | https://invent.kde.org/education/kstars |
 | **LabPlot** (`3.0.80`) | GPL-2.0-or-later | https://invent.kde.org/education/labplot |
 | **Calligra** (`27.03.70`: Words, Sheets, Stage, Karbon) | GPL-2.0-or-later / LGPL-2.0-or-later (mixed components) | https://invent.kde.org/office/calligra |
+| **Calligra Plan** (`4.0.1`) | GPL-2.0-or-later / LGPL-2.0-or-later (mixed components) | https://invent.kde.org/office/calligraplan |
 | **KDiagram** (`3.0.1`: KChart6, KGantt6) | GPL-2.0-or-later / LGPL-2.0-or-later | https://invent.kde.org/graphics/kdiagram |
 | **QRtfReader** (`1.0.0`) | BSD-2-Clause | https://invent.kde.org/libraries/qrtfreader |
 | **Boost** (`1.86.0`, header-only build-time multi_index) | BSL-1.0 | https://www.boost.org/ |

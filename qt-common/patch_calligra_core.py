@@ -428,6 +428,37 @@ calligra_define_productset(ANDROID_CALLIGRA "Calligra Suite for Android"
         "Android productset definition",
     )
 
+    # Calligra contains legacy <eigen3/Eigen/...> includes (e.g. Sheets
+    # statistical module) that rely on /usr/include/eigen3 being a system
+    # include directory on desktop Linux. Provide both the Eigen3 include dir
+    # and its parent (so <Eigen/...> and <eigen3/Eigen/...> both resolve).
+    replace_exact(
+        p,
+        '''macro_optional_find_package(Eigen3)
+set_package_properties(Eigen3 PROPERTIES
+    DESCRIPTION "C++ template library for linear algebra"
+    URL "http://eigen.tuxfamily.org"
+    PURPOSE "Required by Calligra Sheets"
+    TYPE RECOMMENDED
+    )
+''',
+        '''macro_optional_find_package(Eigen3)
+set_package_properties(Eigen3 PROPERTIES
+    DESCRIPTION "C++ template library for linear algebra"
+    URL "http://eigen.tuxfamily.org"
+    PURPOSE "Required by Calligra Sheets"
+    TYPE RECOMMENDED
+    )
+# CALLIGRA_ANDROID_EIGEN_INCLUDE
+if(ANDROID AND EIGEN3_INCLUDE_DIR)
+    get_filename_component(_calligra_eigen_parent "${EIGEN3_INCLUDE_DIR}" DIRECTORY)
+    include_directories(BEFORE "${_calligra_eigen_parent}" "${EIGEN3_INCLUDE_DIR}")
+endif()
+''',
+        "root Eigen3 includes on Android",
+        "# CALLIGRA_ANDROID_EIGEN_INCLUDE",
+    )
+
 
 def patch_subdir_cmake(root: Path) -> None:
     # devtools: skip building rng2cpp for Android (host binary is passed via CMake var).

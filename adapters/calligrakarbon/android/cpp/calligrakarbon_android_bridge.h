@@ -1,6 +1,7 @@
 #pragma once
 
 class QApplication;
+class QString;
 class QMainWindow;
 
 namespace calligrakarbon_android {
