@@ -312,19 +312,21 @@ jobs:
       - name: Pull KDE android-qt611-ci image
         run: |
           set -euo pipefail
-          # Stagger token exchange slightly across parallel matrix runners to avoid
-          # simultaneous anonymous-pull bursts against invent.kde.org/jwt/auth.
+          # Desynchronize token exchange across parallel matrix runners to reduce
+          # anonymous-pull rate limiting (403) against invent.kde.org/jwt/auth.
           if [ "${{ matrix.abi }}" = "arm64-v8a" ]; then
-            sleep 20
+            sleep $(( 15 + RANDOM % 15 ))
+          else
+            sleep $(( 1 + RANDOM % 10 ))
           fi
           PULLED=0
-          for i in 1 2 3 4 5 6 7 8; do
+          for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
             if docker pull invent-registry.kde.org/sysadmin/ci-images/android-qt611-ci:latest; then
               PULLED=1
               break
             fi
-            WAIT=$(( i * 10 ))
-            if [ "$WAIT" -gt 60 ]; then WAIT=60; fi
+            WAIT=$(( i * 10 + RANDOM % 10 ))
+            if [ "$WAIT" -gt 90 ]; then WAIT=90; fi
             echo "docker pull attempt $i failed; retrying in ${WAIT}s..."
             sleep "$WAIT"
           done
