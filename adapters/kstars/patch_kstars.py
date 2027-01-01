@@ -1568,9 +1568,9 @@ def patch_thememanager(root: Path) -> None:
     d->themeMenuAction->clear();
     delete d->themeMenuActionGroup;
     d->themeMenuActionGroup = new QActionGroup(d->themeMenuAction);
-    QAction *const action = new QAction(defaultThemeName(), d->themeMenuActionGroup);
-    action->setCheckable(true);
-    d->themeMenuAction->addAction(action);
+    QAction *const androidDefaultAction = new QAction(defaultThemeName(), d->themeMenuActionGroup);
+    androidDefaultAction->setCheckable(true);
+    d->themeMenuAction->addAction(androidDefaultAction);
     return;
 #endif
 
