@@ -104,7 +104,7 @@ def patch_src_cmake(root: Path) -> None:
     text = replace_once(
         text,
         "\tOpenSSL::SSL\n\t${FFMPEG_LIBRARIES}\n\t${OPENAL_LIBRARY}\n\t${ICU_LIBRARIES}\n)",
-        "\t${FFMPEG_LIBRARIES}\n\t${OPENAL_LIBRARY}\n)\nif(NOT ANDROID)\n\ttarget_link_libraries(subtitlecomposer-lib Qt${QT_MAJOR_VERSION}::WidgetsPrivate OpenSSL::SSL ${ICU_LIBRARIES})\nelseif(OPENSSL_FOUND)\n\ttarget_link_libraries(subtitlecomposer-lib OpenSSL::SSL OpenSSL::Crypto)\nelse()\n\ttarget_compile_definitions(subtitlecomposer-lib PUBLIC SC_NO_OPENSSL=1)\nendif()\nif(ANDROID)\n\tfind_package(KF${KF_MAJOR_VERSION} Completion QUIET)\n\tif(TARGET KF${KF_MAJOR_VERSION}::Completion)\n\t\ttarget_link_libraries(subtitlecomposer-lib KF${KF_MAJOR_VERSION}::Completion)\n\tendif()\nendif()",
+        "\t${FFMPEG_LIBRARIES}\n\t${OPENAL_LIBRARY}\n)\nif(NOT ANDROID)\n\ttarget_link_libraries(subtitlecomposer-lib Qt${QT_MAJOR_VERSION}::WidgetsPrivate OpenSSL::SSL ${ICU_LIBRARIES})\nelseif(OPENSSL_FOUND)\n\ttarget_link_libraries(subtitlecomposer-lib OpenSSL::SSL OpenSSL::Crypto)\nelse()\n\ttarget_compile_definitions(subtitlecomposer-lib PUBLIC SC_NO_OPENSSL=1)\nendif()\nif(ANDROID)\n\tfind_package(KF${KF_MAJOR_VERSION} QUIET COMPONENTS Completion)\n\tif(TARGET KF${KF_MAJOR_VERSION}::Completion)\n\t\ttarget_link_libraries(subtitlecomposer-lib KF${KF_MAJOR_VERSION}::Completion)\n\tendif()\nendif()",
         "src CMakeLists OpenSSL/ICU link",
     )
 
@@ -147,7 +147,7 @@ add_subdirectory(speechplugins/pocketsphinx)"""
 else()
 \tadd_executable(subtitlecomposer WIN32 main.cpp ${subtitlecomposer_RES_SRC})
 endif()
-target_link_libraries(subtitlecomposer subtitlecomposer-lib)
+target_link_libraries(subtitlecomposer PRIVATE subtitlecomposer-lib)
 
 if(NOT ANDROID)
 \tinstall(TARGETS subtitlecomposer DESTINATION ${KDE_INSTALL_BINDIR})
