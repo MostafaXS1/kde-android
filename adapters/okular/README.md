@@ -4,12 +4,13 @@ Unofficial Android port of KDE **[Okular](https://invent.kde.org/graphics/okular
 
 ## Features
 
-- **Full desktop Okular UI**: `OKULAR_UI=desktop` (`okular` executable + `okularpart` KParts plugin, `libOkular6Core.so`), with in-window `QMenuBar` (`setNativeMenuBar(false)`), KXMLGUI menus/toolbars, sidebar (thumbnails, TOC, reviews, bookmarks, annotations, forms), text selection/search, presentation mode, properties/configuration dialogs, and Breeze Dark icons.
+- **Full desktop Okular UI**: `OKULAR_UI=desktop` (`okular` executable + `okularpart` KParts plugin, `libOkular6Core.so`), with forced in-window `QMenuBar` (`setNativeMenuBar(false)` + `Qt::AA_DontUseNativeMenuBar`), KXMLGUI menus/toolbars on Welcome and open-document screens, sidebar (thumbnails, TOC, reviews, bookmarks, annotations, forms), text selection/search, presentation mode, properties/configuration dialogs, and Breeze Dark icons.
 - **Native KDE Breeze 6 `QStyle` + `PlasmaPopupWM`**: `libplugins_styles_breeze6_<abi>.so` (1:1 desktop menu/widget metrics) and in-process Breeze/KWin 6-styled dialog chrome via `qt-common/plasma_android.h`.
 - **Android integration (`OkularActivity`)**:
   - Sticky immersive fullscreen mode (with `QtWindowInsetsController` bar-flash fix)
   - `OnBackInvokedCallback` -> JNI `nativeHandleBack`
-  - Android Settings toolbar button (Fullscreen toggle + hold-to-right-click delay `135–4000 ms`, persisted in shared prefs + `long_press_ms.txt`)
+  - Android Settings toolbar button (Fullscreen toggle + hold-to-right-click delay `135–4000 ms`, persisted in shared prefs + `long_press_ms.txt`) and shared **All Files Access** status/grant row
+  - First-launch All Files Access request via shared `StoragePermissionHelper.java` (guarded in SharedPreferences) + all Okular data (`drawingtools.xml`, `tools.xml`, `toolsQuick.xml`, annotation pics/stamps, bookmarks/docdata) stored internally under `AppDataLocation` (`files/okular`) so Qt's Android `GenericDataLocation` external-storage mapping is not required for bundled data
   - `ACTION_VIEW` / `ACTION_EDIT` intents for PDF, EPUB, FB2, CBZ/CBT/CBR, DjVu, TIFF, Markdown, TXT, XPS, SVG and common images (content:// URIs copied into app-private `files/imports`)
   - Writable POSIX file dialogs (`AA_DontUseNativeDialogs`, `PLASMA_ANDROID_PREFER_WRITABLE_FILEDIALOG_DIR`, `HOME`/`XDG_*` under app-private files)
 - **Bundled document generators** (`libplugins_okular_generators_*.so`):

@@ -30,6 +30,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
+import com.anything.common.StoragePermissionHelper;
+
 import org.libsdl.app.SDLAudioManager;
 import org.qtproject.qt.android.bindings.QtActivity;
 
@@ -126,10 +128,12 @@ public class KdenliveActivity extends QtActivity {
         getWindow().getDecorView().postDelayed(() -> {
             if (sImmersiveMode) applyImmersiveMode();
         }, 2500);
+        StoragePermissionHelper.onActivityCreated(this);
     }
 
     @Override
     protected void onDestroy() {
+        StoragePermissionHelper.onActivityDestroyed(this);
         if (sInstance == this) {
             sInstance = null;
         }
@@ -283,6 +287,7 @@ public class KdenliveActivity extends QtActivity {
         super.onResume();
         applyImmersiveMode();
         getWindow().getDecorView().postDelayed(this::applyImmersiveMode, 500);
+        StoragePermissionHelper.onActivityResumed(this);
     }
 
     @Override

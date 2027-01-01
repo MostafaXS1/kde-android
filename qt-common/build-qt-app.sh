@@ -739,6 +739,16 @@ if has_feature sdl2 && [[ -f "$SDL2_PREFIX/java/org/libsdl/app/SDLAudioManager.j
     cp -f "$SDL2_PREFIX/java/org/libsdl/app/SDLAudioManager.java" "$PKG_DIR/src/org/libsdl/app/SDLAudioManager.java"
 fi
 
+# Shared All Files Access permission helper staged into every app package
+if [[ -f "$COMMON/android/java/com/anything/common/StoragePermissionHelper.java" ]]; then
+    mkdir -p "$PKG_DIR/src/com/anything/common"
+    cp -f "$COMMON/android/java/com/anything/common/StoragePermissionHelper.java" "$PKG_DIR/src/com/anything/common/StoragePermissionHelper.java"
+    echo "Staged shared StoragePermissionHelper.java into $PKG_DIR/src/com/anything/common/"
+else
+    echo "ERROR: Missing shared helper $COMMON/android/java/com/anything/common/StoragePermissionHelper.java" >&2
+    exit 1
+fi
+
 # Deduplicated Breeze Dark icon bundle (.rcc)
 if has_feature breeze_icons && [[ -f "$BREEZE_PREFIX/breeze-icons-dark.rcc" ]]; then
     mkdir -p "$PKG_DIR/assets/icons/breeze"

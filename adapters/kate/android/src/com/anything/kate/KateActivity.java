@@ -23,6 +23,8 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 
+import com.anything.common.StoragePermissionHelper;
+
 import org.qtproject.qt.android.bindings.QtActivity;
 
 import java.io.File;
@@ -123,10 +125,12 @@ public class KateActivity extends QtActivity {
         }, 2500);
 
         handleViewIntent(getIntent());
+        StoragePermissionHelper.onActivityCreated(this);
     }
 
     @Override
     protected void onDestroy() {
+        StoragePermissionHelper.onActivityDestroyed(this);
         KateLinuxBridge.onActivityDestroyed(this);
         if (sInstance == this) {
             sInstance = null;
@@ -347,6 +351,7 @@ public class KateActivity extends QtActivity {
         applyImmersiveMode();
         getWindow().getDecorView().postDelayed(this::applyImmersiveMode, 500);
         KateLinuxBridge.onActivityResumed(this);
+        StoragePermissionHelper.onActivityResumed(this);
     }
 
     @Override

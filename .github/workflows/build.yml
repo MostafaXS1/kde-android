@@ -1,4 +1,4 @@
-name: Build Android Qt/KF6 APKs
+name: Build KDE Android APKs
 
 on:
   push:
@@ -300,6 +300,8 @@ jobs:
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .kdenlive-cache/${{ matrix.abi }}
+          # Legacy cache key prefix retained so warm arm64/x86_64 caches still restore after
+          # the repository rename to MostafaXS1/kde-android.
           key: kdenlive-android-deps-v8-${{ matrix.abi }}-qt611-${{ hashFiles('qt-common/*.sh', 'qt-common/patch_mlt.py', 'qt-common/craft.ini', 'adapters/*/app.conf', 'adapters/*/craft.ini') }}
           restore-keys: |
             kdenlive-android-deps-v8-${{ matrix.abi }}-qt611-
@@ -491,7 +493,7 @@ jobs:
         if: steps.validate.outputs.has_apks == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: kdenlive-all-apks
+          name: kde-android-all-apks
           path: |
             dist/*.apk
             dist/SHA256SUMS.txt
@@ -517,7 +519,7 @@ jobs:
             exit 1
           fi
           cat > dist/RELEASE_NOTES.md <<EOF
-          **Unofficial** community Android builds (separate \`arm64-v8a\` and \`x86_64\` APKs, minSdk 28) of KDE **Kdenlive** (\`com.anything.kdenlive\`), **Glaxnimate** (\`com.anything.glaxnimate\`), **Kate** (\`com.anything.kate\`), **Subtitle Composer** (\`com.anything.subtitlecomposer\`), and **Okular** (\`com.anything.okular\`), built on shared Qt6/KF6 android-anything infrastructure. Not affiliated with or endorsed by KDE.
+          **Unofficial** community Android builds (separate \`arm64-v8a\` and \`x86_64\` APKs, minSdk 28) of KDE **Kdenlive** (\`com.anything.kdenlive\`), **Glaxnimate** (\`com.anything.glaxnimate\`), **Kate** (\`com.anything.kate\`), **Subtitle Composer** (\`com.anything.subtitlecomposer\`), and **Okular** (\`com.anything.okular\`), built on shared Qt6/KF6 kde-android infrastructure. Not affiliated with or endorsed by KDE.
 
           ### Included APKs
           - **Kdenlive** (\`kdenlive-arm64-v8a.apk\`, \`kdenlive-x86_64.apk\`):
@@ -541,6 +543,7 @@ jobs:
             - Bundled generator plugins: **PDF** (Poppler 26.12.0 Qt6), **Image/SVG/TIFF/WebP** (kimgio + Qt imageformats), **ComicBook** (CBZ/CBT via KArchive), **FictionBook (FB2)**, **TXT**, **DVI**, **Fax**, **XPS**, **Markdown** (Discount 3.0.2.0), **EPUB** (ebook-tools 0.2.2 + libzip 1.11.3), **DjVu** (DjVuLibre 3.5.30), and **Mobipocket** (QMobipocket6)
             - Base-14 URW OTF font fallback for Poppler, \`ACTION_VIEW\`/\`ACTION_EDIT\` for PDF/EPUB/FB2/CBZ/CBT/DjVu/TIFF/Markdown/TXT/images, Android Settings toolbar dialog (immersive mode + hold-to-right-click), writable POSIX file dialogs
           - All apps are signed with the shared persistent release key for in-place updates.
+          - All apps request All Files Access (\`MANAGE_EXTERNAL_STORAGE\`) once on first launch (API 30+) or legacy read/write storage on API 28-29, and expose an **All Files Access** status + **Grant All Files Access** button in the shared Android Settings dialog. The shared in-window \`QMenuBar\`/\`QToolBar\` top bar is enforced on Android.
 
           ### Limitations & Notes
           - Separate per-ABI APKs (\`*-arm64-v8a.apk\` and \`*-x86_64.apk\`); no universal APK is produced. Vendor desktop GPU encoders (\`NVENC\`/\`AMF\`/\`QSV\`/\`VAAPI\`/\`VideoToolBox\`) do not exist on Android.
@@ -564,7 +567,7 @@ jobs:
             gh release upload "$TAG" dist/*.apk dist/SHA256SUMS.txt dist/THIRD_PARTY_NOTICES.md --clobber
           else
             gh release create "$TAG" dist/*.apk dist/SHA256SUMS.txt dist/THIRD_PARTY_NOTICES.md \
-              --title "Android Qt/KF6 Apps ${TAG} (Unofficial)" \
+              --title "KDE Android Apps ${TAG} (Unofficial)" \
               --notes-file dist/RELEASE_NOTES.md \
               --target "${GITHUB_SHA}"
           fi

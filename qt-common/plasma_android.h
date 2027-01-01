@@ -48,6 +48,9 @@
 #include <QLineEdit>
 #include <QList>
 #include <QMainWindow>
+#include <QMenuBar>
+#include <QCoreApplication>
+#include <QGuiApplication>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -170,6 +173,24 @@ inline void triggerLongPressHaptic()
 #endif
 }
 
+inline bool isAllFilesAccessGranted()
+{
+#ifdef Q_OS_ANDROID
+    return QJniObject::callStaticMethod<jboolean>(
+        "com/anything/common/StoragePermissionHelper", "isAllFilesAccessGranted", "()Z");
+#else
+    return true;
+#endif
+}
+
+inline void openAllFilesAccessSettings()
+{
+#ifdef Q_OS_ANDROID
+    QJniObject::callStaticMethod<void>(
+        "com/anything/common/StoragePermissionHelper", "openAllFilesAccessSettings", "()V");
+#endif
+}
+
 inline void showAndroidSettingsDialog(QMainWindow *mw)
 {
     auto *dlg = new QDialog(mw);
@@ -186,6 +207,32 @@ inline void showAndroidSettingsDialog(QMainWindow *mw)
         setImmersiveEnabled(checked, mw);
     });
     root->addWidget(immersiveBox);
+
+    auto *storageRow = new QHBoxLayout();
+    storageRow->setSpacing(8);
+    auto *storageLabel = new QLabel(dlg);
+    auto *grantStorageBtn = new QPushButton(QStringLiteral("Grant All Files Access"), dlg);
+    auto refreshStorage = [storageLabel, grantStorageBtn]() {
+        const bool granted = isAllFilesAccessGranted();
+        storageLabel->setText(granted
+            ? QStringLiteral("All Files Access: Granted")
+            : QStringLiteral("All Files Access: Not granted"));
+        grantStorageBtn->setEnabled(!granted);
+    };
+    refreshStorage();
+    QObject::connect(grantStorageBtn, &QPushButton::clicked, dlg, []() {
+        openAllFilesAccessSettings();
+    });
+    QObject::connect(qApp, &QGuiApplication::applicationStateChanged, dlg,
+        [refreshStorage](Qt::ApplicationState state) {
+            if (state == Qt::ApplicationActive) {
+                refreshStorage();
+            }
+        });
+    storageRow->addWidget(storageLabel);
+    storageRow->addStretch(1);
+    storageRow->addWidget(grantStorageBtn);
+    root->addLayout(storageRow);
 
     auto *row = new QHBoxLayout();
     row->setSpacing(8);
@@ -235,7 +282,7 @@ inline void showAndroidSettingsDialog(QMainWindow *mw)
     btnRow->addWidget(closeBtn);
     root->addLayout(btnRow);
 
-    dlg->resize(460, 220);
+    dlg->resize(480, 270);
     dlg->open();
 }
 
@@ -318,15 +365,28 @@ inline void attachAndroidToolbarButton(QMainWindow *mw, int attempt = 0)
     QToolBar *mainTb = nullptr;
     QToolBar *topMostTb = nullptr;
     int topMostY = INT_MAX;
+    QStringList diag;
     for (QToolBar *tb : mw->findChildren<QToolBar *>()) {
-        if (!tb || tb->orientation() != Qt::Horizontal || !tb->isVisible() || tb->actions().isEmpty()) {
+        if (!tb) {
             continue;
         }
         const QString name = tb->objectName();
+        diag << QStringLiteral("%1(vis=%2,hid=%3,act=%4,ori=%5)")
+                    .arg(name.isEmpty() ? QStringLiteral("<anon>") : name)
+                    .arg(tb->isVisible() ? 1 : 0)
+                    .arg(tb->isHidden() ? 1 : 0)
+                    .arg(tb->actions().size())
+                    .arg(int(tb->orientation()));
+        if (tb->orientation() != Qt::Horizontal) {
+            continue;
+        }
         if (name == QLatin1String("extraToolBar")) {
             extraTb = tb;
         } else if (name == QLatin1String("mainToolBar")) {
             mainTb = tb;
+        }
+        if (tb->actions().isEmpty()) {
+            continue;
         }
         if (tb->parentWidget() == mw) {
             const int y = tb->mapTo(mw, QPoint(0, 0)).y();
@@ -336,15 +396,32 @@ inline void attachAndroidToolbarButton(QMainWindow *mw, int attempt = 0)
             }
         }
     }
-    QToolBar *target = extraTb ? extraTb : (mainTb ? mainTb : topMostTb);
+    QToolBar *preferred = extraTb ? extraTb : mainTb;
+    QToolBar *target = nullptr;
+    if (preferred && !preferred->actions().isEmpty()) {
+        target = preferred;
+    } else if (topMostTb) {
+        target = topMostTb;
+    } else if (preferred) {
+        target = preferred;
+    }
     if (!target) {
         if (attempt < 6) {
+            if (attempt == 0) {
+                qWarning() << "PlasmaPopupWM no eligible toolbar yet; toolbars=" << diag;
+            }
             QPointer<QMainWindow> safeMw(mw);
             QTimer::singleShot(attempt == 0 ? 400 : 1000, mw, [safeMw, attempt]() {
                 attachAndroidToolbarButton(safeMw.data(), attempt + 1);
             });
+        } else {
+            qWarning() << "PlasmaPopupWM failed to locate toolbar after retries; toolbars=" << diag;
         }
         return;
+    }
+    if (!target->isVisible() || target->isHidden()) {
+        target->show();
+        target->setVisible(true);
     }
     mw->setProperty("_plasma_android_btn_added", true);
     target->addSeparator();
@@ -352,7 +429,7 @@ inline void attachAndroidToolbarButton(QMainWindow *mw, int attempt = 0)
     btn->setText(QStringLiteral("Android"));
     btn->setIcon(QIcon::fromTheme(QStringLiteral("preferences-system")));
     btn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-    btn->setToolTip(QStringLiteral("Android Settings (Immersive Mode & Right-Click Hold Delay)"));
+    btn->setToolTip(QStringLiteral("Android Settings (Immersive Mode, Right-Click Hold Delay & All Files Access)"));
     btn->setFocusPolicy(Qt::NoFocus);
     QPointer<QMainWindow> safeMw(mw);
     QObject::connect(btn, &QToolButton::clicked, mw, [safeMw]() {
@@ -361,7 +438,67 @@ inline void attachAndroidToolbarButton(QMainWindow *mw, int attempt = 0)
         }
     });
     target->addWidget(btn);
-    qInfo() << "PlasmaPopupWM attached Android settings button to toolbar" << target->objectName();
+    qInfo() << "PlasmaPopupWM attached Android settings button to toolbar" << target->objectName()
+            << "menuBarVisible=" << (mw->menuBar() && mw->menuBar()->isVisible())
+            << "toolbars=" << diag;
+}
+
+// Force a real in-window QMenuBar plus primary toolbar on Android, where Qt 6.11 defaults to
+// a native platform menu bar that is unreachable with the app's NoActionBar theme.
+// Guarded once per QMainWindow so later user toggles (e.g. Ctrl+M) still work.
+inline void enforceMainWindowTopBars(QMainWindow *mw)
+{
+    if (!mw || !mw->isWindow() || mw->property("_plasma_topbar_enforced").toBool()) {
+        return;
+    }
+    mw->setProperty("_plasma_topbar_enforced", true);
+    if (QMenuBar *mb = mw->menuBar()) {
+        mb->setNativeMenuBar(false);
+        mb->setVisible(true);
+        mb->show();
+    }
+    QToolBar *preferred = nullptr;
+    QToolBar *fallback = nullptr;
+    for (QToolBar *tb : mw->findChildren<QToolBar *>()) {
+        if (!tb || tb->orientation() != Qt::Horizontal) {
+            continue;
+        }
+        const QString name = tb->objectName();
+        if (!preferred && !tb->actions().isEmpty()) {
+            if (name == QLatin1String("mainToolBar") || name == QLatin1String("extraToolBar")) {
+                preferred = tb;
+            }
+        }
+        if (!fallback && !tb->actions().isEmpty()) {
+            fallback = tb;
+        }
+    }
+    if (!preferred) {
+        for (QToolBar *tb : mw->findChildren<QToolBar *>()) {
+            if (!tb || tb->orientation() != Qt::Horizontal) {
+                continue;
+            }
+            const QString name = tb->objectName();
+            if (name == QLatin1String("mainToolBar") || name == QLatin1String("extraToolBar")) {
+                preferred = tb;
+                break;
+            }
+        }
+    }
+    QToolBar *target = preferred ? preferred : fallback;
+    if (target) {
+        if (!target->isVisible() || target->isHidden()) {
+            target->show();
+            target->setVisible(true);
+        }
+    }
+    qInfo() << "PlasmaPopupWM topbar enforce: menuBarVisible="
+            << (mw->menuBar() && mw->menuBar()->isVisible())
+            << "menuBarNative=" << (mw->menuBar() && mw->menuBar()->isNativeMenuBar())
+            << "menuBarActions=" << (mw->menuBar() ? mw->menuBar()->actions().size() : -1)
+            << "toolbar=" << (target ? target->objectName() : QStringLiteral("<none>"))
+            << "toolbarVisible=" << (target && target->isVisible())
+            << "toolbarActions=" << (target ? target->actions().size() : -1);
 }
 
 inline void setupIconThemePaths()
@@ -403,6 +540,9 @@ inline void setupIconThemePaths()
 
 inline void applyPlasmaBreezeDark(QApplication &app)
 {
+    // Qt 6.11 Android defaults QMenuBar to a native platform menu bar (Options menu), which is
+    // unreachable with the apps' NoActionBar activity theme; keep menu bars in-window.
+    QCoreApplication::setAttribute(Qt::AA_DontUseNativeMenuBar, true);
     app.addLibraryPath(app.applicationDirPath());
     const QStringList styleKeys = QStyleFactory::keys();
     qInfo() << "Available Qt styles:" << styleKeys << "libPaths=" << app.libraryPaths();
@@ -2023,6 +2163,7 @@ protected:
                     if (wantFs) {
                         reapplyImmersiveModeDelayed();
                     }
+                    enforceMainWindowTopBars(mw);
                     attachAndroidToolbarButton(mw);
                 }
             }
@@ -2273,6 +2414,8 @@ private:
 
 inline void setupPlasmaAndPopupWM(QApplication &app)
 {
+    // Force in-window QMenuBars regardless of when this is invoked relative to QApplication.
+    QCoreApplication::setAttribute(Qt::AA_DontUseNativeMenuBar, true);
     // Force in-process Qt file dialogs on Android so Open/Save/Save As/Export return writable
     // POSIX paths (/storage/emulated/0/...) instead of unwritable content:// URIs.
     app.setAttribute(Qt::AA_DontUseNativeDialogs, true);

@@ -1,4 +1,4 @@
-# Kdenlive Adapter (`kdenlive-android`)
+# Kdenlive Adapter (`kde-android`)
 
 Port of [KDE Kdenlive](https://invent.kde.org/multimedia/kdenlive) to Android (`arm64-v8a` and `x86_64`, separate per-ABI APKs) built on top of the shared [`qt-common/`](../../qt-common/) Qt6/KF6 Android builder.
 

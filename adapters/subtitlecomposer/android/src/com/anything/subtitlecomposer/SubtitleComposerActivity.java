@@ -22,6 +22,8 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 
+import com.anything.common.StoragePermissionHelper;
+
 import org.qtproject.qt.android.bindings.QtActivity;
 
 import java.io.File;
@@ -121,10 +123,12 @@ public class SubtitleComposerActivity extends QtActivity {
         }, 2500);
 
         handleViewIntent(getIntent());
+        StoragePermissionHelper.onActivityCreated(this);
     }
 
     @Override
     protected void onDestroy() {
+        StoragePermissionHelper.onActivityDestroyed(this);
         if (sInstance == this) {
             sInstance = null;
         }
@@ -277,6 +281,7 @@ public class SubtitleComposerActivity extends QtActivity {
         super.onResume();
         applyImmersiveMode();
         getWindow().getDecorView().postDelayed(this::applyImmersiveMode, 500);
+        StoragePermissionHelper.onActivityResumed(this);
     }
 
     @Override

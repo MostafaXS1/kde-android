@@ -24,6 +24,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 
+import com.anything.common.StoragePermissionHelper;
+
 import org.qtproject.qt.android.bindings.QtActivity;
 
 /**
@@ -115,10 +117,12 @@ public class GlaxnimateActivity extends QtActivity {
         }, 2500);
 
         handleViewIntent(getIntent());
+        StoragePermissionHelper.onActivityCreated(this);
     }
 
     @Override
     protected void onDestroy() {
+        StoragePermissionHelper.onActivityDestroyed(this);
         if (sInstance == this) {
             sInstance = null;
         }
@@ -271,6 +275,7 @@ public class GlaxnimateActivity extends QtActivity {
         super.onResume();
         applyImmersiveMode();
         getWindow().getDecorView().postDelayed(this::applyImmersiveMode, 500);
+        StoragePermissionHelper.onActivityResumed(this);
     }
 
     @Override

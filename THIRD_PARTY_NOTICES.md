@@ -1,13 +1,13 @@
 # Third-Party Notices & License Attribution
 
-**kdenlive-android** is an **unofficial** community Android port and build system for KDE Kdenlive (`com.anything.kdenlive`), KDE Glaxnimate (`com.anything.glaxnimate`), KDE Kate (`com.anything.kate`), KDE Subtitle Composer (`com.anything.subtitlecomposer`), and KDE Okular (`com.anything.okular`). It is not affiliated with, sponsored by, or endorsed by KDE e.V. or the upstream teams.
+**kde-android** is an **unofficial** community Android port and build system for KDE Kdenlive (`com.anything.kdenlive`), KDE Glaxnimate (`com.anything.glaxnimate`), KDE Kate (`com.anything.kate`), KDE Subtitle Composer (`com.anything.subtitlecomposer`), and KDE Okular (`com.anything.okular`). It is not affiliated with, sponsored by, or endorsed by KDE e.V. or the upstream teams.
 
 The build scripts and adapter code in this repository are licensed under the MIT License (see [LICENSE](LICENSE)). The compiled APKs distribute combined work under **GPL-3.0-or-later** due to GPLv3/GPLv2+ upstream components listed below.
 
 ## Corresponding Source
 
 All build scripts, patches, and exact dependency versions used to produce the APKs (`arm64-v8a` and `x86_64`) are published in this repository:
-- Repository: https://github.com/MostafaXS1/kdenlive-android
+- Repository: https://github.com/MostafaXS1/kde-android
 - Build driver: `qt-common/build-qt-app.sh` and `qt-common/build_*.sh`
 - Kdenlive patches: `adapters/kdenlive/patch_kdenlive.py`, `adapters/kdenlive/android_render.h`, `qt-common/plasma_android.h`
 - Glaxnimate patches: `adapters/glaxnimate/patch_glaxnimate.py`, `qt-common/plasma_android.h`

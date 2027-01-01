@@ -10,7 +10,9 @@ and generator plugins build and run on Android (arm64-v8a / x86_64):
   - Build the `okular` executable with qt_add_executable + Android package dir.
   - Load okularpart from the app native-library directory on Android.
   - Force an in-window QMenuBar (setNativeMenuBar(false)) and attach the shared
-    Android Settings toolbar button.
+    Android Settings toolbar button on welcome/document transitions.
+  - Store bundled Okular data (tools XML, annotation pics/stamps, bookmarks, docdata)
+    under AppDataLocation on Android so it works with internal app storage.
   - Guard KStartupInfo/KWindowInfo on Android.
   - Ensure generator plugin discovery adds the app native-library directory.
   - Disable native QPrintDialog / print preview on Android.
@@ -375,10 +377,91 @@ def patch_shell_cpp(root: Path) -> None:
         return
     orig = text
 
+    android_topbar_helper = '''
+// OKULAR_ANDROID_SHELL_CPP
+#ifdef Q_OS_ANDROID
+#include "android/okular_android_bridge.h"
+#include <KXMLGUIFactory>
+#include <QMenuBar>
+#include <QStringList>
+#include <QToolBar>
+
+static void okularAndroidShowTopBars(Shell *shell)
+{
+    QMainWindow *mw = shell;
+    if (!mw) {
+        return;
+    }
+    if (QMenuBar *mb = mw->menuBar()) {
+        mb->setNativeMenuBar(false);
+        mb->setVisible(true);
+        mb->show();
+    }
+    QToolBar *preferred = nullptr;
+    QToolBar *fallback = nullptr;
+    const QList<QToolBar *> bars = mw->findChildren<QToolBar *>();
+    QStringList tbInfo;
+    for (QToolBar *tb : bars) {
+        if (!tb) {
+            continue;
+        }
+        tbInfo << QStringLiteral("%1(vis=%2,hid=%3,act=%4,ori=%5)")
+                      .arg(tb->objectName().isEmpty() ? QStringLiteral("<anon>") : tb->objectName())
+                      .arg(tb->isVisible() ? 1 : 0)
+                      .arg(tb->isHidden() ? 1 : 0)
+                      .arg(tb->actions().size())
+                      .arg(int(tb->orientation()));
+        if (tb->orientation() != Qt::Horizontal || tb->actions().isEmpty()) {
+            continue;
+        }
+        if (!fallback) {
+            fallback = tb;
+        }
+        if (!preferred) {
+            const QString name = tb->objectName();
+            if (name == QLatin1String("mainToolBar") || name == QLatin1String("extraToolBar")) {
+                preferred = tb;
+            }
+        }
+    }
+    if (!preferred) {
+        for (QToolBar *tb : bars) {
+            if (!tb || tb->orientation() != Qt::Horizontal) {
+                continue;
+            }
+            const QString name = tb->objectName();
+            if (name == QLatin1String("mainToolBar") || name == QLatin1String("extraToolBar")) {
+                preferred = tb;
+                break;
+            }
+        }
+    }
+    QToolBar *target = preferred ? preferred : fallback;
+    if (target) {
+        target->show();
+        target->setVisible(true);
+    }
+    qInfo() << "okular_android topbars: menuBar=" << (mw->menuBar() != nullptr)
+            << "menuBarNative=" << (mw->menuBar() && mw->menuBar()->isNativeMenuBar())
+            << "menuBarVisible=" << (mw->menuBar() && mw->menuBar()->isVisible())
+            << "menuBarHidden=" << (mw->menuBar() && mw->menuBar()->isHidden())
+            << "menuBarActions=" << (mw->menuBar() ? mw->menuBar()->actions().size() : -1)
+            << "clients=" << (shell && shell->guiFactory() ? shell->guiFactory()->clients().size() : -1)
+            << "toolbars=" << bars.size()
+            << "tbInfo=" << tbInfo
+            << "target=" << (target ? target->objectName() : QStringLiteral("<none>"))
+            << "targetVisible=" << (target && target->isVisible())
+            << "targetActions=" << (target ? target->actions().size() : -1);
+    okular_android::attachToolbarButton(mw);
+}
+#endif
+
+// qt/kde includes'''
+
     text = replace_once(
         text,
         '#include "shell.h"\n\n// qt/kde includes',
-        '#include "shell.h"\n\n// OKULAR_ANDROID_SHELL_CPP\n#ifdef Q_OS_ANDROID\n#include "android/okular_android_bridge.h"\n#endif\n\n// qt/kde includes',
+        '#include "shell.h"\n' + android_topbar_helper,
         "shell.cpp bridge include",
     )
 
@@ -405,39 +488,102 @@ def patch_shell_cpp(root: Path) -> None:
         """        // and integrate the part's GUI with the shell's
         setupGUI(Keys | ToolBar | Save);""",
         """#ifdef Q_OS_ANDROID
-        if (QMenuBar *mb = menuBar()) {
-            mb->setNativeMenuBar(false);
-            mb->show();
-        }
+        okularAndroidShowTopBars(this);
 #endif
         // and integrate the part's GUI with the shell's
         setupGUI(Keys | ToolBar | Save);
 #ifdef Q_OS_ANDROID
-        if (QMenuBar *mb = menuBar()) {
-            mb->setNativeMenuBar(false);
-            mb->show();
-        }
-        okular_android::attachToolbarButton(this);
+        okularAndroidShowTopBars(this);
 #endif""",
         "shell.cpp setupGUI menu bar",
     )
 
     text = replace_once(
         text,
-        """    if (!menuBar()->isNativeMenuBar() && m_showMenuBarAction) {
+        """void Shell::showEvent(QShowEvent *e)
+{
+    if (!menuBar()->isNativeMenuBar() && m_showMenuBarAction) {
         m_showMenuBarAction->setChecked(menuBar()->isVisible());
     }
 
-    KParts::MainWindow::showEvent(e);""",
-        """#ifdef Q_OS_ANDROID
-    okular_android::attachToolbarButton(this);
+    KParts::MainWindow::showEvent(e);
+}""",
+        """void Shell::showEvent(QShowEvent *e)
+{
+#ifdef Q_OS_ANDROID
+    okularAndroidShowTopBars(this);
 #endif
     if (!menuBar()->isNativeMenuBar() && m_showMenuBarAction) {
         m_showMenuBarAction->setChecked(menuBar()->isVisible());
     }
 
-    KParts::MainWindow::showEvent(e);""",
+    KParts::MainWindow::showEvent(e);
+}""",
         "shell.cpp showEvent",
+    )
+
+    text = replace_once(
+        text,
+        """    const bool isSidebarVisible = m_sidebar->isVisible();
+    createGUI(m_tabs[tab].part);
+    m_sidebar->setVisible(isSidebarVisible);""",
+        """    const bool isSidebarVisible = m_sidebar->isVisible();
+    createGUI(m_tabs[tab].part);
+#ifdef Q_OS_ANDROID
+    okularAndroidShowTopBars(this);
+    QPointer<Shell> self(this);
+    QTimer::singleShot(0, this, [self]() {
+        if (self) {
+            okularAndroidShowTopBars(self.data());
+        }
+    });
+#endif
+    m_sidebar->setVisible(isSidebarVisible);""",
+        "shell.cpp setActiveTab createGUI topbar",
+    )
+
+    text = replace_once(
+        text,
+        """void Shell::hideWelcomeScreen()
+{
+    m_centralStackedWidget->setCurrentWidget(m_tabWidget);
+    m_sidebar->setVisible(m_showSidebarAction->isChecked());
+    m_showSidebarAction->setEnabled(true);
+}""",
+        """void Shell::hideWelcomeScreen()
+{
+    m_centralStackedWidget->setCurrentWidget(m_tabWidget);
+    m_sidebar->setVisible(m_showSidebarAction->isChecked());
+    m_showSidebarAction->setEnabled(true);
+#ifdef Q_OS_ANDROID
+    okularAndroidShowTopBars(this);
+#endif
+}""",
+        "shell.cpp hideWelcomeScreen topbar",
+    )
+
+    text = replace_once(
+        text,
+        """void Shell::showWelcomeScreen()
+{
+    m_showSidebarAction->setEnabled(false);
+    m_centralStackedWidget->setCurrentWidget(m_welcomeScreen);
+    m_sidebar->setVisible(false);
+
+    refreshRecentsOnWelcomeScreen();
+}""",
+        """void Shell::showWelcomeScreen()
+{
+    m_showSidebarAction->setEnabled(false);
+    m_centralStackedWidget->setCurrentWidget(m_welcomeScreen);
+    m_sidebar->setVisible(false);
+
+    refreshRecentsOnWelcomeScreen();
+#ifdef Q_OS_ANDROID
+    okularAndroidShowTopBars(this);
+#endif
+}""",
+        "shell.cpp showWelcomeScreen topbar",
     )
 
     text = replace_once(
@@ -529,6 +675,71 @@ def patch_document_cpp(root: Path) -> None:
     print("core/document.cpp: patched for Android")
 
 
+def patch_data_paths(root: Path) -> None:
+    # On Android QStandardPaths::GenericDataLocation maps to external app storage
+    # (/storage/emulated/0/Android/data/<pkg>/files on API 30+ and /storage/emulated/0 on API 28-29)
+    # and ignores XDG_DATA_HOME. Okular's bundled data (drawingtools.xml/tools.xml/toolsQuick.xml,
+    # annotation pics, stamps) and Okular-generated bookmarks/docdata are instead stored internally
+    # under QStandardPaths::AppDataLocation (filesDir), which OkularActivity populates from assets.
+    replacements = [
+        (
+            root / "conf/okular.kcfg",
+            'QStandardPaths::locate(QStandardPaths::GenericDataLocation, QStringLiteral("okular/',
+            'QStandardPaths::locate(QStandardPaths::AppDataLocation, QStringLiteral("okular/',
+            3,
+            "okular.kcfg AppDataLocation",
+        ),
+        (
+            root / "core/annotations.cpp",
+            'QStandardPaths::locate(QStandardPaths::GenericDataLocation, QStringLiteral("okular/pics/stamps.svg"))',
+            'QStandardPaths::locate(QStandardPaths::AppDataLocation, QStringLiteral("okular/pics/stamps.svg"))',
+            1,
+            "annotations.cpp AppDataLocation",
+        ),
+        (
+            root / "part/pageviewannotator.cpp",
+            'QStandardPaths::locate(QStandardPaths::GenericDataLocation, QStringLiteral("okular/pics/',
+            'QStandardPaths::locate(QStandardPaths::AppDataLocation, QStringLiteral("okular/pics/',
+            6,
+            "pageviewannotator.cpp AppDataLocation",
+        ),
+        (
+            root / "part/part.cpp",
+            'QStandardPaths::locateAll(QStandardPaths::GenericDataLocation, QStringLiteral("okular/pics"), QStandardPaths::LocateDirectory)',
+            'QStandardPaths::locateAll(QStandardPaths::AppDataLocation, QStringLiteral("okular/pics"), QStandardPaths::LocateDirectory)',
+            1,
+            "part.cpp pics AppDataLocation",
+        ),
+        (
+            root / "core/bookmarkmanager.cpp",
+            'QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/okular/bookmarks.xml")',
+            'QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/okular/bookmarks.xml")',
+            1,
+            "bookmarkmanager.cpp AppDataLocation",
+        ),
+        (
+            root / "core/document.cpp",
+            'QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/okular/docdata")',
+            'QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/okular/docdata")',
+            1,
+            "document.cpp docdata AppDataLocation",
+        ),
+    ]
+    for path, old, new, expected, label in replacements:
+        if not path.is_file():
+            raise SystemExit(f"ERROR: missing file for data path patch: {path}")
+        text = path.read_text(encoding="utf-8")
+        count = text.count(old)
+        if new in text and count == 0:
+            print(f"{path.name}: data path already patched")
+            continue
+        if count < expected:
+            raise SystemExit(f"ERROR: data path anchor not found ({label}, found={count}, expected={expected})")
+        text = text.replace(old, new)
+        path.write_text(text, encoding="utf-8")
+        print(f"{path.name}: patched {label} ({count} occurrences)")
+
+
 def main() -> None:
     if len(sys.argv) != 2:
         raise SystemExit("Usage: patch_okular.py <okular-source-dir>")
@@ -543,6 +754,7 @@ def main() -> None:
     patch_shell_cpp(root)
     patch_part_cpp(root)
     patch_document_cpp(root)
+    patch_data_paths(root)
     print("Okular Android patches applied successfully.")
 
 

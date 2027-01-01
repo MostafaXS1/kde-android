@@ -1,4 +1,4 @@
-# Glaxnimate Adapter (`kdenlive-android` / `android-anything`)
+# Glaxnimate Adapter (`kde-android` / `android-anything`)
 
 Port of [KDE Glaxnimate](https://invent.kde.org/graphics/glaxnimate) (`0.6.70`) mobile UI to Android (`arm64-v8a` and `x86_64`, separate per-ABI APKs) built on top of the shared [`qt-common/`](../../qt-common/) Qt6/KF6 Android builder.
 

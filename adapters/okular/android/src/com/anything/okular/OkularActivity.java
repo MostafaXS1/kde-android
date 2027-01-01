@@ -22,6 +22,8 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 
+import com.anything.common.StoragePermissionHelper;
+
 import org.qtproject.qt.android.bindings.QtActivity;
 
 import java.io.File;
@@ -43,7 +45,7 @@ public class OkularActivity extends QtActivity {
     private static final String TAG = "OkularAndroid";
     private static final String PREFS_ASSETS = "okular_assets";
     private static final String PREFS_SETTINGS = "okular_android_settings";
-    private static final String KEY_ASSETS_VERSION = "extracted_version_v1";
+    private static final String KEY_ASSETS_VERSION = "extracted_version_v2";
     private static final String KEY_IMMERSIVE = "immersive_mode";
     private static final String KEY_LONG_PRESS_MS = "long_press_ms";
 
@@ -121,10 +123,12 @@ public class OkularActivity extends QtActivity {
         }, 2500);
 
         handleViewIntent(getIntent());
+        StoragePermissionHelper.onActivityCreated(this);
     }
 
     @Override
     protected void onDestroy() {
+        StoragePermissionHelper.onActivityDestroyed(this);
         if (sInstance == this) {
             sInstance = null;
         }
@@ -277,6 +281,7 @@ public class OkularActivity extends QtActivity {
         super.onResume();
         applyImmersiveMode();
         getWindow().getDecorView().postDelayed(this::applyImmersiveMode, 500);
+        StoragePermissionHelper.onActivityResumed(this);
     }
 
     @Override
@@ -466,6 +471,13 @@ public class OkularActivity extends QtActivity {
             } catch (IOException e) {
                 Log.w(TAG, "Asset root missing or skipped: " + root + " (" + e.getMessage() + ")");
             }
+        }
+        // Qt's Android QStandardPaths maps AppDataLocation to filesDir; Okular looks up
+        // drawingtools.xml/tools.xml/toolsQuick.xml and annotation pics under okular/.
+        try {
+            copyAssetTree(assets, "share/okular", new File(getFilesDir(), "okular"));
+        } catch (IOException e) {
+            Log.w(TAG, "Okular data root extraction skipped: " + e.getMessage());
         }
         prefs.edit().putString(KEY_ASSETS_VERSION, versionTag).apply();
         Log.i(TAG, "Extracted Okular assets for version " + versionTag);

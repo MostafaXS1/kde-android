@@ -1,11 +1,13 @@
-# kdenlive-android
+# kde-android
 
-Reusable **Qt 6 / KDE Frameworks 6 Android builder** (`arm64-v8a` and `x86_64`, separate per-ABI APKs, never universal) shipping **[KDE Kdenlive](https://invent.kde.org/multimedia/kdenlive)**, **[KDE Glaxnimate](https://invent.kde.org/graphics/glaxnimate)**, **[KDE Kate](https://invent.kde.org/utilities/kate)** (with Termux / PRoot setup integration), **[KDE Subtitle Composer](https://invent.kde.org/multimedia/subtitlecomposer)**, and **[KDE Okular](https://invent.kde.org/graphics/okular)**, native KDE Breeze 6 styling, and an extensible `adapters/<app>/` layout so additional Qt/KF6 desktop apps can be added cleanly.
+Reusable **Qt 6 / KDE Frameworks 6 Android builder** (`arm64-v8a` and `x86_64`, separate per-ABI APKs, never universal) shipping **[KDE Kdenlive](https://invent.kde.org/multimedia/kdenlive)**, **[KDE Glaxnimate](https://invent.kde.org/graphics/glaxnimate)**, **[KDE Kate](https://invent.kde.org/utilities/kate)** (with Termux / PRoot setup integration), **[KDE Subtitle Composer](https://invent.kde.org/multimedia/subtitlecomposer)**, and **[KDE Okular](https://invent.kde.org/graphics/okular)**, native KDE Breeze 6 styling, shared All Files Access handling, and an extensible `adapters/<app>/` layout so additional Qt/KF6 desktop apps can be added cleanly.
+
+Repository: https://github.com/MostafaXS1/kde-android
 
 ## Repository Layout
 
 ```text
-kdenlive-android/
+kde-android/
 ├── build.sh                        # Entry point: ./build.sh <app> [--abi arm64-v8a|x86_64]
 ├── qt-common/                      # Shared Qt6/KF6 Android runtime, codecs & builder
 │   ├── abi.sh                      # Shared ABI normalization (arm64-v8a / x86_64)
@@ -28,9 +30,12 @@ kdenlive-android/
 │   ├── patches/
 │   │   └── djvulibre-3.5.30-cmake.patch  # DjVuLibre Android CMake build + modern compiler fixes
 │   ├── patch_mlt.py                # Idempotent MLT Android patches
-│   ├── plasma_android.h            # Breeze 6 QStyle loader + Breeze/KWin-styled popup WM + Android input/settings
-│   └── android/overrides/
-│       └── QtWindowInsetsController.java  # Stops Qt showNormal() flashing bars in immersive mode
+│   ├── plasma_android.h            # Breeze 6 QStyle loader + Breeze/KWin-styled popup WM + in-window top bar + Android input/settings
+│   ├── android/
+│   │   ├── overrides/
+│   │   │   └── QtWindowInsetsController.java  # Stops Qt showNormal() flashing bars in immersive mode
+│   │   └── java/com/anything/common/
+│   │       └── StoragePermissionHelper.java   # Shared All Files Access request + Android Settings status helper
 ├── adapters/
 │   ├── kdenlive/                   # Kdenlive adapter (first app on qt-common)
 │   │   ├── app.conf                # Declarative app manifest
@@ -112,6 +117,12 @@ Inside `invent-registry.kde.org/sysadmin/ci-images/android-qt611-ci:latest`:
 1. Create `adapters/<app>/app.conf` defining `APP_NAME`, `APP_TITLE`, `APP_ID`, `UPSTREAM_GIT`, `BUILD_TARGETS`, `MAIN_TARGET`, `APK_FILENAME` (leave empty to derive `<app>-<abi>.apk`), `ANDROID_PKG_DIR`, `QT_FEATURES`, `EXTRA_CMAKE_ARGS`, and `CRAFT_PKGS`.
 2. Create `adapters/<app>/prepare.sh` to copy `qt-common/plasma_android.h`, apply any app-specific patches, and stage `adapters/<app>/android/`.
 3. Add `<app>` to `ALL_APPS` in `.github/workflows/build.yml` so both ABIs build in the matrix.
+
+## Android Integration (all apps)
+
+- **Shared top bar fix**: `qt-common/plasma_android.h` sets `Qt::AA_DontUseNativeMenuBar` and enforces a visible in-window `QMenuBar` plus primary `QToolBar` (`mainToolBar`/`extraToolBar`) on Android, where Qt 6.11 otherwise defaults `QMenuBar` to an unreachable native platform menu under the apps' `NoActionBar` theme.
+- **Shared All Files Access**: `qt-common/android/java/com/anything/common/StoragePermissionHelper.java` is staged into every app by `qt-common/build-qt-app.sh`. Each Activity calls it from `onCreate`/`onResume` to request `MANAGE_EXTERNAL_STORAGE` once (API 30+, with `ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION` and fallback `ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION`) or `READ/WRITE_EXTERNAL_STORAGE` (API 28-29), guarded in `SharedPreferences` so declined users are not re-prompted. The shared **Android Settings** dialog shows an **All Files Access** status line and **Grant All Files Access** button.
+- **Manifests**: all five adapters declare `MANAGE_EXTERNAL_STORAGE`, `READ_MEDIA_VIDEO`, `READ_MEDIA_AUDIO`, `READ_MEDIA_IMAGES`, `READ_EXTERNAL_STORAGE` (`maxSdkVersion=32`), `WRITE_EXTERNAL_STORAGE` (`maxSdkVersion=29`), and `requestLegacyExternalStorage="true"`.
 
 ## Signing & Releases
 
