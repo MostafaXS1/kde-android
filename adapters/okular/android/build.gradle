@@ -1,0 +1,149 @@
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:8.12.0'
+    }
+}
+
+repositories {
+    google()
+    mavenCentral()
+}
+
+apply plugin: 'com.android.application'
+
+dependencies {
+    implementation fileTree(dir: 'libs', include: ['*.jar', '*.aar'])
+}
+
+ext {
+    abi = System.getenv('ANDROID_ABI') ?: 'arm64-v8a'
+    ndkpath = System.getenv('ANDROID_NDK_ROOT') ?: ''
+    installPrefix = System.getenv('OKULAR_INSTALL_PREFIX') ?: System.getenv('APP_INSTALL_PREFIX') ?: ''
+    popplerPrefix = System.getenv('POPPLER_INSTALL_PREFIX') ?: ''
+    docDepsPrefix = System.getenv('DOC_DEPS_INSTALL_PREFIX') ?: ''
+    qtAndroidBase = project.hasProperty('qt5AndroidDir') ? project.property('qt5AndroidDir') :
+                    (project.hasProperty('qtAndroidDir') ? project.property('qtAndroidDir') : '')
+}
+
+tasks.register('copyPopplerLibs', Copy) {
+    onlyIf { popplerPrefix && file("$popplerPrefix/lib").exists() }
+    from "$popplerPrefix/lib"
+    into "libs/$abi"
+    include "libpoppler*.so"
+}
+
+tasks.register('copyDocDepsLibs', Copy) {
+    onlyIf { docDepsPrefix && file("$docDepsPrefix/lib").exists() }
+    from "$docDepsPrefix/lib"
+    into "libs/$abi"
+    include "*.so"
+}
+
+tasks.register('copyPopplerFonts', Copy) {
+    onlyIf { docDepsPrefix && file("$docDepsPrefix/share/fonts").exists() }
+    from "$docDepsPrefix/share/fonts"
+    into 'assets/share/fonts'
+    include '*.otf'
+}
+
+tasks.register('copyOkularAssets', Copy) {
+    onlyIf { installPrefix && file("$installPrefix/share/okular").exists() }
+    from("$installPrefix/share") {
+        include 'okular/**'
+    }
+    into 'assets/share'
+}
+
+android {
+    namespace = "com.anything.okular"
+    compileSdk = 36
+    buildToolsVersion = "36.0.0"
+
+    if (ndkpath) {
+        ndkPath = ndkpath
+    }
+
+    defaultConfig {
+        applicationId = "com.anything.okular"
+        minSdk = 28
+        targetSdk = 36
+        versionCode = (System.getenv('OKULAR_VERSION_CODE') ?: System.getenv('APP_VERSION_CODE') ?: '270370').toInteger()
+        versionName = System.getenv('OKULAR_VERSION_NAME') ?: System.getenv('APP_VERSION_NAME') ?: '27.03.70-android-unofficial'
+        ndk {
+            abiFilters abi
+        }
+    }
+
+    signingConfigs {
+        release {
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
+            def ks = System.getenv('OKULAR_KEYSTORE') ?: System.getenv('APP_KEYSTORE') ?: System.getenv('KDENLIVE_KEYSTORE')
+            if (ks && file(ks).exists()) {
+                storeFile = file(ks)
+                storePassword = System.getenv('OKULAR_KEYSTORE_PASSWORD') ?: System.getenv('APP_KEYSTORE_PASSWORD') ?: System.getenv('KDENLIVE_KEYSTORE_PASSWORD') ?: 'android'
+                keyAlias = System.getenv('OKULAR_KEY_ALIAS') ?: System.getenv('APP_KEY_ALIAS') ?: System.getenv('KDENLIVE_KEY_ALIAS') ?: 'okularandroid'
+                keyPassword = System.getenv('OKULAR_KEY_PASSWORD') ?: System.getenv('APP_KEY_PASSWORD') ?: System.getenv('KDENLIVE_KEY_PASSWORD') ?: storePassword
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+        debug {
+            applicationIdSuffix ".debug"
+        }
+    }
+
+    packagingOptions {
+        jniLibs {
+            useLegacyPackaging = true
+            pickFirsts += ['**/*.so']
+        }
+    }
+
+    sourceSets {
+        main {
+            manifest.srcFile 'AndroidManifest.xml'
+            java.srcDirs = (qtAndroidBase ? [qtAndroidBase + '/src'] : []) + ['src', 'java']
+            aidl.srcDirs = (qtAndroidBase ? [qtAndroidBase + '/src'] : []) + ['src', 'aidl']
+            res.srcDirs = (qtAndroidBase ? [qtAndroidBase + '/res'] : []) + ['res']
+            assets.srcDirs = ['assets']
+            jniLibs.srcDirs = ['libs', 'lib']
+        }
+    }
+
+    androidResources {
+        ignoreAssetsPattern '!.foajasoie'
+    }
+
+    lint {
+        abortOnError false
+    }
+
+    tasks.register('stripCopiedLibs') {
+        mustRunAfter(copyPopplerLibs, copyDocDepsLibs)
+        doLast {
+            if (!ndkpath) return
+            def stripTool = fileTree("$ndkpath/toolchains/llvm/prebuilt").matching { include '**/llvm-strip' }.files.find { it.exists() }
+            if (!stripTool) return
+            file("libs/$abi").listFiles({ it.name.endsWith('.so') } as FileFilter)?.each { so ->
+                so.setWritable(true)
+                def proc = new ProcessBuilder(stripTool.absolutePath, '--strip-debug', so.absolutePath)
+                    .redirectErrorStream(true)
+                    .start()
+                proc.inputStream.text
+                proc.waitFor()
+            }
+        }
+    }
+}
+
+preBuild.dependsOn(copyPopplerLibs, copyDocDepsLibs, copyPopplerFonts, copyOkularAssets, stripCopiedLibs)

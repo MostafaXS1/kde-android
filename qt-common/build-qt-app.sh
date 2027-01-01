@@ -233,12 +233,19 @@ fi
 # Ensure any newly required Craft packages (e.g. KTextEditor deps) are installed when
 # restoring an older per-ABI cache prefix.
 EXTRA_CRAFT_PKGS=()
-if has_feature ktexteditor; then
-    [[ -d "$CRAFT_ROOT/lib/cmake/KF6SyntaxHighlighting" ]] || EXTRA_CRAFT_PKGS+=("kde/frameworks/tier1/syntax-highlighting")
+if has_feature ktexteditor || has_feature poppler; then
+    if has_feature ktexteditor && [[ ! -d "$CRAFT_ROOT/lib/cmake/KF6SyntaxHighlighting" ]]; then
+        EXTRA_CRAFT_PKGS+=("kde/frameworks/tier1/syntax-highlighting")
+    fi
     [[ -d "$CRAFT_ROOT/lib/cmake/KF6Parts" ]] || EXTRA_CRAFT_PKGS+=("kde/frameworks/tier3/kparts")
-    [[ -d "$CRAFT_ROOT/lib/cmake/KF6Sonnet" || -d "$CRAFT_ROOT/lib/cmake/KF6SonnetCore" ]] || EXTRA_CRAFT_PKGS+=("kde/frameworks/tier1/sonnet")
-    [[ -d "$CRAFT_ROOT/lib/cmake/KF6WindowSystem" ]] || EXTRA_CRAFT_PKGS+=("kde/frameworks/tier1/kwindowsystem")
-    [[ -d "$CRAFT_ROOT/lib/cmake/KF6ColorScheme" ]] || EXTRA_CRAFT_PKGS+=("kde/frameworks/tier2/kcolorscheme")
+    if has_feature ktexteditor; then
+        [[ -d "$CRAFT_ROOT/lib/cmake/KF6Sonnet" || -d "$CRAFT_ROOT/lib/cmake/KF6SonnetCore" ]] || EXTRA_CRAFT_PKGS+=("kde/frameworks/tier1/sonnet")
+        [[ -d "$CRAFT_ROOT/lib/cmake/KF6WindowSystem" ]] || EXTRA_CRAFT_PKGS+=("kde/frameworks/tier1/kwindowsystem")
+        [[ -d "$CRAFT_ROOT/lib/cmake/KF6ColorScheme" ]] || EXTRA_CRAFT_PKGS+=("kde/frameworks/tier2/kcolorscheme")
+    fi
+fi
+if has_feature poppler; then
+    [[ -d "$CRAFT_ROOT/lib/cmake/KF6ThreadWeaver" ]] || EXTRA_CRAFT_PKGS+=("kde/frameworks/tier1/threadweaver")
 fi
 if [[ "${#EXTRA_CRAFT_PKGS[@]}" -gt 0 ]]; then
     echo "Installing extra Craft packages for $APP_NAME ($ANDROID_ABI): ${EXTRA_CRAFT_PKGS[*]}"
@@ -329,6 +336,8 @@ FREI0R_PREFIX="${FREI0R_PREFIX:-$CACHE_DIR/frei0r-${ABI_SLUG}}"
 FFMPEG_PREFIX="${FFMPEG_PREFIX:-$CACHE_DIR/ffmpeg-mediacodec-${ABI_SLUG}}"
 MLT_PREFIX="${MLT_PREFIX:-$CACHE_DIR/mlt-${ABI_SLUG}}"
 OPENAL_PREFIX="${OPENAL_PREFIX:-$CACHE_DIR/openal-${ABI_SLUG}}"
+POPPLER_PREFIX="${POPPLER_PREFIX:-$CACHE_DIR/poppler-${ABI_SLUG}}"
+DOC_DEPS_PREFIX="${DOC_DEPS_PREFIX:-$CACHE_DIR/doc-deps-${ABI_SLUG}}"
 
 if has_feature kddw; then
     echo "=== Stage 2a: KDDockWidgets 2.4.1 ==="
@@ -374,6 +383,14 @@ fi
 if has_feature mlt; then
     echo "=== Stage 2i: MLT v7.42.0 (MediaCodec + allcodecs + SDL2 + Frei0r + Glaxnimate + extra effects) ==="
     bash "$COMMON/build_mlt.sh" "$MLT_PREFIX" "$CRAFT_ROOT" "$FFMPEG_PREFIX" "$WORK_DIR/mlt" "$SDL2_PREFIX" "$FREI0R_PREFIX" "$EXTRA_MEDIA_PREFIX"
+fi
+if has_feature poppler; then
+    echo "=== Stage 2j: Poppler 26.12.0 Qt6 (PDF backend) ==="
+    bash "$COMMON/build_poppler.sh" "$POPPLER_PREFIX" "$CRAFT_ROOT" "$WORK_DIR/poppler"
+fi
+if has_feature doc_deps; then
+    echo "=== Stage 2k: Optional document generator dependencies (Discount, libzip, ebook-tools, DjVuLibre, Mobipocket, URW fonts) ==="
+    bash "$COMMON/build_doc_deps.sh" "$DOC_DEPS_PREFIX" "$CRAFT_ROOT" "$ECM_DIR" "$WORK_DIR/doc-deps"
 fi
 
 # ------------------------------------------------------------------
@@ -490,6 +507,8 @@ export SDL2_INSTALL_PREFIX="$SDL2_PREFIX"
 export FREI0R_INSTALL_PREFIX="$FREI0R_PREFIX"
 export OPENAL_INSTALL_PREFIX="$OPENAL_PREFIX"
 export OPENAL_ROOT="$OPENAL_PREFIX"
+export POPPLER_INSTALL_PREFIX="$POPPLER_PREFIX"
+export DOC_DEPS_INSTALL_PREFIX="$DOC_DEPS_PREFIX"
 export BREEZE_PREFIX="$BREEZE_PREFIX"
 export OPENSSL_ROOT_DIR="${OPENSSL_ROOT_DIR:-$CRAFT_ROOT}"
 
@@ -510,6 +529,8 @@ has_feature mlt && PREFIX_PATH="$MLT_PREFIX;$PREFIX_PATH"
 has_feature extra_media && PREFIX_PATH="$EXTRA_MEDIA_PREFIX;$PREFIX_PATH"
 has_feature openal && PREFIX_PATH="$OPENAL_PREFIX;$PREFIX_PATH"
 has_feature codecs && PREFIX_PATH="$FFMPEG_PREFIX;$PREFIX_PATH"
+has_feature doc_deps && PREFIX_PATH="$DOC_DEPS_PREFIX;$PREFIX_PATH"
+has_feature poppler && PREFIX_PATH="$POPPLER_PREFIX;$PREFIX_PATH"
 
 FFMPEG_CMAKE_ARGS=()
 if has_feature codecs; then
@@ -570,7 +591,7 @@ if has_feature openal; then
     fi
 fi
 
-export PKG_CONFIG_LIBDIR="$FFMPEG_PREFIX/lib/pkgconfig:$OPENAL_PREFIX/lib/pkgconfig:$EXTRA_MEDIA_PREFIX/lib/pkgconfig:$MLT_PREFIX/lib/pkgconfig:$KDDW_PREFIX/lib/pkgconfig:$KTEXTEDITOR_PREFIX/lib/pkgconfig:$KF6_EXTRA_PREFIX/lib/pkgconfig:$CRAFT_ROOT/lib/pkgconfig"
+export PKG_CONFIG_LIBDIR="$FFMPEG_PREFIX/lib/pkgconfig:$OPENAL_PREFIX/lib/pkgconfig:$EXTRA_MEDIA_PREFIX/lib/pkgconfig:$MLT_PREFIX/lib/pkgconfig:$KDDW_PREFIX/lib/pkgconfig:$KTEXTEDITOR_PREFIX/lib/pkgconfig:$KF6_EXTRA_PREFIX/lib/pkgconfig:$POPPLER_PREFIX/lib/pkgconfig:$DOC_DEPS_PREFIX/lib/pkgconfig:$CRAFT_ROOT/lib/pkgconfig"
 export PKG_CONFIG_PATH="$PKG_CONFIG_LIBDIR"
 
 echo "=== Configure $APP_TITLE ==="
@@ -765,6 +786,29 @@ if has_feature ktexteditor; then
     done
 fi
 
+# Bundle document generator plugins & linked app libraries (e.g. Okular + Poppler)
+if has_feature poppler; then
+    echo "=== Bundling document generator plugins & support libraries ==="
+    while IFS= read -r -d '' f; do
+        cp -f "$f" "$LIBS_DIR/"
+    done < <(find "$APP_INSTALL" -maxdepth 6 -type f \( -name 'libOkular6Core*.so' -o -name 'libplugins_okular_generators_*.so' -o -name 'libplugins_kf6_parts_okularpart*.so' \) -print0 2>/dev/null)
+    while IFS= read -r -d '' f; do
+        cp -f "$f" "$LIBS_DIR/"
+    done < <(find "$POPPLER_PREFIX/lib" -maxdepth 1 -type f -name 'libpoppler*.so' -print0 2>/dev/null)
+    if has_feature doc_deps; then
+        while IFS= read -r -d '' f; do
+            cp -f "$f" "$LIBS_DIR/"
+        done < <(find "$DOC_DEPS_PREFIX/lib" -maxdepth 1 -type f -name '*.so' -print0 2>/dev/null)
+    fi
+    GEN_COUNT="$(find "$LIBS_DIR" -maxdepth 1 -name 'libplugins_okular_generators_*.so' | wc -l)"
+    echo "Bundled Okular generator plugins in $LIBS_DIR: $GEN_COUNT"
+    if [[ "$GEN_COUNT" -lt 1 ]]; then
+        echo "ERROR: No Okular generator plugins found in $LIBS_DIR" >&2
+        find "$APP_INSTALL" -type f -name '*.so' >&2 || true
+        exit 1
+    fi
+fi
+
 # Bundle KDE QML modules before transitive DT_NEEDED closure passes so QML
 # plugin libraries are scanned for all dependent KF6/Qt6 runtime libs.
 if has_feature kf6_extra && [[ "$BUNDLE_KDE_QML" == "1" ]]; then
@@ -785,6 +829,8 @@ if has_feature sdl2; then RUNTIME_LIB_ROOTS+=("$SDL2_PREFIX/lib"); fi
 if has_feature codecs; then RUNTIME_LIB_ROOTS+=("$FFMPEG_PREFIX/lib"); fi
 if has_feature openal; then RUNTIME_LIB_ROOTS+=("$OPENAL_PREFIX/lib"); fi
 if has_feature mlt; then RUNTIME_LIB_ROOTS+=("$MLT_PREFIX/lib" "$MLT_PREFIX/lib/mlt-7"); fi
+if has_feature poppler; then RUNTIME_LIB_ROOTS+=("$POPPLER_PREFIX/lib"); fi
+if has_feature doc_deps; then RUNTIME_LIB_ROOTS+=("$DOC_DEPS_PREFIX/lib"); fi
 python3 - "$READELF" "$CRAFT_ROOT/lib" "$LIBS_DIR" "${RUNTIME_LIB_ROOTS[@]}" <<'PY'
 from pathlib import Path
 import re, shutil, subprocess, sys
@@ -902,6 +948,63 @@ while queue:
 print(f"KTextEditor/Kate transitive libs copied into LIBS_DIR ({len(copied)}): {', '.join(sorted(copied))}")
 if missing:
     print(f"WARNING: KTextEditor unresolved DT_NEEDED candidate libs: {', '.join(sorted(missing))}")
+PY
+fi
+
+if has_feature poppler; then
+    echo "=== Resolving full DT_NEEDED closure for document app libraries/plugins ==="
+    python3 - "$READELF" "$LIBS_DIR" "$APP_INSTALL/bin" "$APP_INSTALL/lib" "$CRAFT_ROOT/lib" \
+        "$KF6_EXTRA_PREFIX/lib" "$KTEXTEDITOR_PREFIX/lib" "$POPPLER_PREFIX/lib" "$DOC_DEPS_PREFIX/lib" <<'PY'
+from pathlib import Path
+import re, shutil, subprocess, sys
+
+readelf, dest_dir = sys.argv[1], Path(sys.argv[2])
+search_dirs = [Path(p) for p in sys.argv[3:] if Path(p).is_dir()]
+dest_dir.mkdir(parents=True, exist_ok=True)
+sources = {}
+for sd in [dest_dir] + search_dirs:
+    if sd.is_dir():
+        for f in sd.iterdir():
+            if f.is_file() and f.name.endswith(".so"):
+                sources.setdefault(f.name, f)
+SYS_LIBS = {
+    "libc.so", "libm.so", "libdl.so", "liblog.so", "libandroid.so",
+    "libEGL.so", "libGLESv1_CM.so", "libGLESv2.so", "libGLESv3.so",
+    "libOpenSLES.so", "libmediandk.so", "libaaudio.so", "libvulkan.so",
+    "libz.so", "libjnigraphics.so", "libnativewindow.so", "libcamera2ndk.so",
+    "libc++_shared.so", "libOpenMAXAL.so", "libstdc++.so",
+}
+
+def needed(path: Path):
+    out = subprocess.check_output([readelf, "-d", str(path)], text=True, stderr=subprocess.DEVNULL)
+    return re.findall(r"Shared library: \[([^\]]+)\]", out)
+
+copied, missing = [], set()
+queue = list(dest_dir.glob("*.so"))
+visited = set()
+while queue:
+    cur = queue.pop()
+    if cur.name in visited:
+        continue
+    visited.add(cur.name)
+    try:
+        deps = needed(cur)
+    except Exception:
+        continue
+    for dep in deps:
+        if dep in SYS_LIBS or (dest_dir / dep).exists():
+            continue
+        cand = sources.get(dep)
+        if cand is not None and cand.is_file():
+            if cand.resolve() != (dest_dir / dep).resolve():
+                shutil.copy2(cand, dest_dir / dep)
+                copied.append(dep)
+            queue.append(dest_dir / dep)
+        else:
+            missing.add(dep)
+print(f"Document app transitive libs copied into LIBS_DIR ({len(copied)}): {', '.join(sorted(copied))}")
+if missing:
+    print(f"WARNING: document app unresolved DT_NEEDED libs (may be provided by androiddeployqt): {', '.join(sorted(missing))}")
 PY
 fi
 
@@ -1109,6 +1212,16 @@ grep -Fxq "lib/${ANDROID_ABI}/lib${MAIN_TARGET}_${ANDROID_ABI}.so" "$APK_ENTRIES
     exit 1
 }
 echo "PASS: APK is strictly single-ABI ($ANDROID_ABI, never universal)"
+if declare -p REQUIRED_APK_PATTERNS >/dev/null 2>&1; then
+    for pat in "${REQUIRED_APK_PATTERNS[@]}"; do
+        [[ -n "$pat" ]] || continue
+        if ! grep -Fq "$pat" "$APK_ENTRIES_FILE"; then
+            echo "ERROR: Required APK entry matching '$pat' missing from $SIGNED" >&2
+            exit 1
+        fi
+        echo "PASS: APK contains required entry '$pat'"
+    done
+fi
 
 VERIFY_DIR="$WORK_DIR/apk-verify"
 rm -rf "$VERIFY_DIR" && mkdir -p "$VERIFY_DIR"

@@ -1,6 +1,6 @@
 # kdenlive-android
 
-Reusable **Qt 6 / KDE Frameworks 6 Android builder** (`arm64-v8a` and `x86_64`, separate per-ABI APKs, never universal) shipping **[KDE Kdenlive](https://invent.kde.org/multimedia/kdenlive)**, **[KDE Glaxnimate](https://invent.kde.org/graphics/glaxnimate)**, and **[KDE Kate](https://invent.kde.org/utilities/kate)** (with Termux / PRoot setup integration), native KDE Breeze 6 styling, and an extensible `adapters/<app>/` layout so additional Qt/KF6 desktop apps can be added cleanly.
+Reusable **Qt 6 / KDE Frameworks 6 Android builder** (`arm64-v8a` and `x86_64`, separate per-ABI APKs, never universal) shipping **[KDE Kdenlive](https://invent.kde.org/multimedia/kdenlive)**, **[KDE Glaxnimate](https://invent.kde.org/graphics/glaxnimate)**, **[KDE Kate](https://invent.kde.org/utilities/kate)** (with Termux / PRoot setup integration), **[KDE Subtitle Composer](https://invent.kde.org/multimedia/subtitlecomposer)**, and **[KDE Okular](https://invent.kde.org/graphics/okular)**, native KDE Breeze 6 styling, and an extensible `adapters/<app>/` layout so additional Qt/KF6 desktop apps can be added cleanly.
 
 ## Repository Layout
 
@@ -22,6 +22,11 @@ kdenlive-android/
 │   ├── patch_ktexteditor.py        # Idempotent KTextEditor Android patches
 │   ├── build_mlt.sh                # MLT v7.42.0 (MediaCodec, SDL2, Frei0r, Glaxnimate, vid.stab, rubberband)
 │   ├── build_sdl2_audio.sh         # SDL2 2.32.2 (AAudio / OpenSL ES)
+│   ├── build_openal.sh             # OpenAL Soft 1.25.2 (OpenSL ES audio)
+│   ├── build_poppler.sh            # Poppler 26.12.0 Qt6 (PDF backend, per-ABI)
+│   ├── build_doc_deps.sh           # Discount, libzip/ebook-tools, DjVuLibre, QMobipocket6, URW base-14 fonts
+│   ├── patches/
+│   │   └── djvulibre-3.5.30-cmake.patch  # DjVuLibre Android CMake build + modern compiler fixes
 │   ├── patch_mlt.py                # Idempotent MLT Android patches
 │   ├── plasma_android.h            # Breeze 6 QStyle loader + Breeze/KWin-styled popup WM + Android input/settings
 │   └── android/overrides/
@@ -52,6 +57,12 @@ kdenlive-android/
 │       ├── patch_subtitlecomposer.py # Qt6 APK, GLES 3.0, file dialogs, DBus/private-header/OpenSSL guards
 │       ├── ci_build.sh             # Thin wrapper calling qt-common/build-qt-app.sh subtitlecomposer
 │       └── android/                # Manifest, build.gradle, SubtitleComposerActivity.java, C++ bridge, adaptive icons
+│   └── okular/                     # Okular adapter (com.anything.okular)
+│       ├── app.conf                # Manifest (breeze_icons, breeze_style, kf6_extra, poppler, doc_deps)
+│       ├── prepare.sh              # Stages Plasma/Breeze bridge + Android package source, runs patches
+│       ├── patch_okular.py         # Desktop shell + okularpart/generator plugin patches, intents, menus
+│       ├── ci_build.sh             # Thin wrapper calling qt-common/build-qt-app.sh okular
+│       └── android/                # Manifest, build.gradle, OkularActivity.java, C++ bridge, adaptive icons
 └── .github/workflows/
     └── build.yml                   # GitHub Actions CI matrix (arm64-v8a + x86_64) & releases
 ```
@@ -104,11 +115,11 @@ Inside `invent-registry.kde.org/sysadmin/ci-images/android-qt611-ci:latest`:
 
 ## Signing & Releases
 
-- Package IDs: `com.anything.kdenlive` (Kdenlive), `com.anything.glaxnimate` (Glaxnimate), `com.anything.kate` (Kate), and `com.anything.subtitlecomposer` (Subtitle Composer), `arm64-v8a` and `x86_64`, `minSdk = 28`, `targetSdk = 36`.
+- Package IDs: `com.anything.kdenlive` (Kdenlive), `com.anything.glaxnimate` (Glaxnimate), `com.anything.kate` (Kate), `com.anything.subtitlecomposer` (Subtitle Composer), and `com.anything.okular` (Okular), `arm64-v8a` and `x86_64`, `minSdk = 28`, `targetSdk = 36`.
 - Persistent release signing uses GitHub Actions secrets: `KDENLIVE_KEYSTORE_BASE64`, `KDENLIVE_KEYSTORE_PASSWORD`, `KDENLIVE_KEY_ALIAS`, and optional `KDENLIVE_KEY_PASSWORD` (shared across apps; per-app `<APP>_KEYSTORE_*` or generic `APP_KEYSTORE_*` take precedence if defined). Without them, CI falls back to an ephemeral keystore and warns loudly.
 - Pushing a `v*` tag (or running `workflow_dispatch` with `publish_release=true` and `release_tag`) publishes a signed GitHub Release with per-ABI APKs, combined `SHA256SUMS.txt`, and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-- Default `versionName`: `27.03.70-android-unofficial` (Kdenlive), `0.6.70-android-unofficial` (Glaxnimate), `27.03.70-android-unofficial` (Kate), and `0.8.2-android-unofficial` (Subtitle Composer), overridable via workflow inputs.
+- Default `versionName`: `27.03.70-android-unofficial` (Kdenlive), `0.6.70-android-unofficial` (Glaxnimate), `27.03.70-android-unofficial` (Kate), `0.8.2-android-unofficial` (Subtitle Composer), and `27.03.70-android-unofficial` (Okular), overridable via workflow inputs.
 
 ## License & Notices
 
-The build scripts and adapter code in this repo are MIT-licensed (see [LICENSE](LICENSE)). The compiled APKs combine GPLv2+/GPLv3/LGPL upstream software (including Kdenlive, Glaxnimate, Kate, KTextEditor, Subtitle Composer, FFmpeg `--enable-gpl --enable-version3`, `libx264`, `libx265`, `vid.stab`, Frei0r, Rubber Band, FFTW3, MLT, Potrace, OpenAL Soft, Termux PRoot runtime, KDE Frameworks 6, Breeze 6, and Qt 6) and are distributed under GPLv3 terms — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+The build scripts and adapter code in this repo are MIT-licensed (see [LICENSE](LICENSE)). The compiled APKs combine GPLv2+/GPLv3/LGPL upstream software (including Kdenlive, Glaxnimate, Kate, KTextEditor, Subtitle Composer, Okular, Poppler, DjVuLibre, ebook-tools, Discount, FFmpeg `--enable-gpl --enable-version3`, `libx264`, `libx265`, `vid.stab`, Frei0r, Rubber Band, FFTW3, MLT, Potrace, OpenAL Soft, Termux PRoot runtime, KDE Frameworks 6, Breeze 6, and Qt 6) and are distributed under GPLv3 terms — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
