@@ -104,6 +104,8 @@ inline QString longPressFilePath()
     return base.isEmpty() ? QString() : (base + QStringLiteral("/long_press_ms.txt"));
 }
 
+inline void enforceMainWindowTopBars(QMainWindow *mw, bool force = false);
+
 inline bool getImmersiveEnabled()
 {
 #ifdef Q_OS_ANDROID
@@ -127,6 +129,19 @@ inline void setImmersiveEnabled(bool enabled, QWidget *mainWin = nullptr)
         } else {
             mainWin->setWindowState((st & ~Qt::WindowFullScreen) | Qt::WindowMaximized);
         }
+    }
+    if (auto *mw = qobject_cast<QMainWindow *>(mainWin)) {
+        QPointer<QMainWindow> safeMw(mw);
+        QTimer::singleShot(0, mw, [safeMw]() {
+            if (safeMw) {
+                enforceMainWindowTopBars(safeMw.data(), true);
+            }
+        });
+        QTimer::singleShot(200, mw, [safeMw]() {
+            if (safeMw) {
+                enforceMainWindowTopBars(safeMw.data(), true);
+            }
+        });
     }
 }
 
@@ -446,9 +461,9 @@ inline void attachAndroidToolbarButton(QMainWindow *mw, int attempt = 0)
 // Force a real in-window QMenuBar plus primary toolbar on Android, where Qt 6.11 defaults to
 // a native platform menu bar that is unreachable with the app's NoActionBar theme.
 // Guarded once per QMainWindow so later user toggles (e.g. Ctrl+M) still work.
-inline void enforceMainWindowTopBars(QMainWindow *mw)
+inline void enforceMainWindowTopBars(QMainWindow *mw, bool force)
 {
-    if (!mw || !mw->isWindow() || mw->property("_plasma_topbar_enforced").toBool()) {
+    if (!mw || !mw->isWindow() || (!force && mw->property("_plasma_topbar_enforced").toBool())) {
         return;
     }
     mw->setProperty("_plasma_topbar_enforced", true);
@@ -487,7 +502,7 @@ inline void enforceMainWindowTopBars(QMainWindow *mw)
     }
     QToolBar *target = preferred ? preferred : fallback;
     if (target) {
-        if (!target->isVisible() || target->isHidden()) {
+        if (force || !target->isVisible() || target->isHidden()) {
             target->show();
             target->setVisible(true);
         }
