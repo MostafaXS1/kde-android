@@ -1070,7 +1070,7 @@ if [[ ! -f "$ANDROID_BUILD_DIR/libs/$ANDROID_ABI/lib${MAIN_TARGET}_${ANDROID_ABI
 fi
 strip_so_dir "$ANDROID_BUILD_DIR/libs/$ANDROID_ABI"
 EXTRA_DEPLOY_LIBS=()
-if has_feature kf6_extra; then
+if has_feature kf6_extra && [[ "$BUNDLE_KDE_QML" == "1" ]]; then
     EXTRA_DEPLOY_LIBS+=("libKF6ConfigQml_${ANDROID_ABI}.so")
 fi
 EXTRA_DEPLOY_LIBS+=("libKF6I18nLocaleData_${ANDROID_ABI}.so")
