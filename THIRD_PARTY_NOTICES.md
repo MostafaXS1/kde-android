@@ -1,6 +1,6 @@
 # Third-Party Notices & License Attribution
 
-**kde-android** is an **unofficial** community Android port and build system for KDE Kdenlive (`com.anything.kdenlive`), KDE Glaxnimate (`com.anything.glaxnimate`), KDE Kate (`com.anything.kate`), KDE Subtitle Composer (`com.anything.subtitlecomposer`), KDE Okular (`com.anything.okular`), and KDE Kalzium (`com.anything.kalzium`). It is not affiliated with, sponsored by, or endorsed by KDE e.V. or the upstream teams.
+**kde-android** is an **unofficial** community Android port and build system for KDE Kdenlive (`com.anything.kdenlive`), KDE Glaxnimate (`com.anything.glaxnimate`), KDE Kate (`com.anything.kate`), KDE Subtitle Composer (`com.anything.subtitlecomposer`), KDE Okular (`com.anything.okular`), KDE Kalzium (`com.anything.kalzium`), and KDE KStars (`com.anything.kstars`). It is not affiliated with, sponsored by, or endorsed by KDE e.V. or the upstream teams.
 
 The build scripts and adapter code in this repository are licensed under the MIT License (see [LICENSE](LICENSE)). The compiled APKs distribute combined work under **GPL-3.0-or-later** due to GPLv3/GPLv2+ upstream components listed below.
 
@@ -15,6 +15,7 @@ All build scripts, patches, and exact dependency versions used to produce the AP
 - Subtitle Composer patches & Android bridge: `adapters/subtitlecomposer/patch_subtitlecomposer.py`, `adapters/subtitlecomposer/android/`, `qt-common/build_openal.sh`
 - Okular patches & Android bridge: `adapters/okular/patch_okular.py`, `adapters/okular/android/`, `qt-common/build_poppler.sh`, `qt-common/build_doc_deps.sh`, `qt-common/patches/djvulibre-3.5.30-cmake.patch`
 - Kalzium patches & Android bridge: `adapters/kalzium/patch_kalzium.py`, `adapters/kalzium/android/`, `qt-common/build_kf6_extra.sh` (KPlotting/KUnitConversion)
+- KStars patches & Android bridge: `adapters/kstars/patch_kstars.py`, `adapters/kstars/android/`, `qt-common/build_eigen3.sh` (Eigen 3.4.0), `qt-common/build_kf6_extra.sh` (KPlotting/KNewStuff/KNotifyConfig)
 - MLT patches: `qt-common/patch_mlt.py`
 
 ## Bundled Upstream Components
@@ -35,7 +36,9 @@ All build scripts, patches, and exact dependency versions used to produce the AP
 | **Subtitle Composer** (`0.8.2`) | GPL-2.0-or-later | https://invent.kde.org/multimedia/subtitlecomposer |
 | **Okular** (`27.03.70`) | GPL-2.0-or-later | https://invent.kde.org/graphics/okular |
 | **Kalzium** (`27.03.70`) / **libscience** | GPL-2.0-or-later | https://invent.kde.org/education/kalzium |
-| **KPlotting** / **KUnitConversion** (`v6.33.0`) | LGPL-2.0-or-later / LGPL-2.1-or-later | https://invent.kde.org/frameworks/kplotting / https://invent.kde.org/frameworks/kunitconversion |
+| **KStars** (`3.8.7` upstream / `27.03.70` Android versionName) and bundled astronomical data | GPL-2.0-or-later (data includes public-domain Tycho-2/NOMAD/OpenNGC entries and GPLv2+-compatible Stellarium sky cultures) | https://invent.kde.org/education/kstars |
+| **Eigen** (`3.4.0`, header-only) | MPL-2.0 | https://gitlab.com/libeigen/eigen |
+| **KPlotting** / **KUnitConversion** / **KNewStuff** / **KNotifyConfig** (`v6.33.0`) | LGPL-2.0-or-later / LGPL-2.1-or-later | https://invent.kde.org/frameworks/kplotting / https://invent.kde.org/frameworks/kunitconversion / https://invent.kde.org/frameworks/knewstuff / https://invent.kde.org/frameworks/knotifyconfig |
 | **Poppler** (`26.12.0`, Qt6 frontend) | GPL-2.0-or-later | https://poppler.freedesktop.org/ |
 | **DjVuLibre** (`3.5.30`) | GPL-2.0-or-later | https://djvu.sourceforge.net/ |
 | **ebook-tools** (`0.2.2`) / **libzip** (`1.11.3`) | BSD-2-Clause / BSD-3-Clause | http://sourceforge.net/projects/ebook-tools / https://libzip.org/ |

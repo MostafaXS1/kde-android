@@ -181,11 +181,36 @@ inline bool getImmersiveEnabled()
 #endif
 }
 
+#ifdef Q_OS_ANDROID
+inline void notifyPlasmaInsets(bool immersive)
+{
+    const QJniObject ctx = QNativeInterface::QAndroidApplication::context();
+    if (!ctx.isValid()) {
+        return;
+    }
+    QJniObject::callStaticMethod<void>(
+        "com/anything/common/PlasmaInsetsHelper", "setImmersive",
+        "(Landroid/content/Context;Z)V", ctx.object<jobject>(), jboolean(immersive));
+}
+
+inline void installPlasmaInsets()
+{
+    const QJniObject ctx = QNativeInterface::QAndroidApplication::context();
+    if (!ctx.isValid()) {
+        return;
+    }
+    QJniObject::callStaticMethod<void>(
+        "com/anything/common/PlasmaInsetsHelper", "install",
+        "(Landroid/content/Context;)V", ctx.object<jobject>());
+}
+#endif
+
 inline void setImmersiveEnabled(bool enabled, QWidget *mainWin = nullptr)
 {
 #ifdef Q_OS_ANDROID
     QJniObject::callStaticMethod<void>(
         PLASMA_ANDROID_JNI_CLASS, "setImmersiveEnabled", "(Z)V", jboolean(enabled));
+    notifyPlasmaInsets(enabled);
 #endif
     if (mainWin && mainWin->isWindow()) {
         const Qt::WindowStates st = mainWin->windowState();
@@ -2505,6 +2530,9 @@ inline void setupPlasmaAndPopupWM(QApplication &app)
     applyPlasmaBreezeDark(app);
     auto *wm = new PlasmaPopupWM(&app);
     app.installEventFilter(wm);
+#ifdef Q_OS_ANDROID
+    installPlasmaInsets();
+#endif
 }
 
 } // namespace kdenlive_android

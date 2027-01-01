@@ -1,7 +1,7 @@
 # ADB Pending Queue
 
-**Do NOT run any `adb` commands on `SM-X216B` (`192.168.1.5:35089`) until the user explicitly re-allows ADB.**
-All device-side verification/cleanup below is queued; offline/CI work continues normally.
+**ADB access was re-allowed by the user on 2027-01-01.**
+The device-side verification/cleanup items queued below may be executed when appropriate (keep zero `/sdcard` writes and clean `/data/local/tmp`).
 
 ## ADB_PENDING_T005b
 - Device cleanup from Glaxnimate UI testing:
@@ -24,3 +24,6 @@ All device-side verification/cleanup below is queued; offline/CI work continues 
 
 ## ADB_PENDING_T006
 - Install rebuilt `kalzium-arm64-v8a.apk` when user re-allows ADB; verify cold launch, full desktop `QMenuBar`/`QToolBar` + `Android` Settings button, periodic table rendering with bundled element data, element details dialog, isotope table, calculators, plot data, glossary, R/S phrases, tables, export dialog default `/storage/emulated/0` + image filter, disabled Molecular Editor/Convert actions hidden, All Files Access flow, rotation/back button, zero FATAL/crash, and cleanup (`/data/local/tmp` APK + restore `stay_on_while_plugged_in=0`/rotation). Zero `/sdcard` writes.
+
+## ADB_PENDING_T007
+- Install `kstars-arm64-v8a.apk` from CI on `SM-X216B`; verify cold launch + bundled asset extraction (`/data/user/0/com.anything.kstars/files/{kstars,citydb.sqlite,skycultures.sqlite}`), QPainter sky map rendering (no black screen/crash), time/location simulation, Find Object, What's Up Tonight, Altitude vs Time, Sky Calendar, FOV/settings dialogs, What's Interesting QML panel, hidden disabled INDI/Ekos/FITS/XPlanet/Script actions, non-immersive system-bar bordered inset layout, Android Settings immersive toggle + hold-to-right-click, All Files Access flow, Open/Save image export filters + `/storage/emulated/0`, back button, rotation, and zero FATAL/crash logs; clean `/data/local/tmp` afterwards.

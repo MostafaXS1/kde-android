@@ -72,6 +72,12 @@ class QtWindowInsetsController
         useCutoutShortEdges(window, false);
 
         decor.post(() -> decor.requestApplyInsets());
+        decor.post(() -> {
+            try {
+                com.anything.common.PlasmaInsetsHelper.setImmersive(activity, false);
+            } catch (Throwable ignored) {
+            }
+        });
     }
 
     /*

@@ -338,6 +338,7 @@ MLT_PREFIX="${MLT_PREFIX:-$CACHE_DIR/mlt-${ABI_SLUG}}"
 OPENAL_PREFIX="${OPENAL_PREFIX:-$CACHE_DIR/openal-${ABI_SLUG}}"
 POPPLER_PREFIX="${POPPLER_PREFIX:-$CACHE_DIR/poppler-${ABI_SLUG}}"
 DOC_DEPS_PREFIX="${DOC_DEPS_PREFIX:-$CACHE_DIR/doc-deps-${ABI_SLUG}}"
+EIGEN3_PREFIX="${EIGEN3_PREFIX:-$CACHE_DIR/eigen3-${ABI_SLUG}}"
 
 if has_feature kddw; then
     echo "=== Stage 2a: KDDockWidgets 2.4.1 ==="
@@ -392,6 +393,10 @@ if has_feature doc_deps; then
     echo "=== Stage 2k: Optional document generator dependencies (Discount, libzip, ebook-tools, DjVuLibre, Mobipocket, URW fonts) ==="
     bash "$COMMON/build_doc_deps.sh" "$DOC_DEPS_PREFIX" "$CRAFT_ROOT" "$ECM_DIR" "$WORK_DIR/doc-deps"
 fi
+if has_feature eigen3; then
+    echo "=== Stage 2l: Eigen3 3.4.0 (header-only) ==="
+    bash "$COMMON/build_eigen3.sh" "$EIGEN3_PREFIX" "$WORK_DIR/eigen3"
+fi
 
 # ------------------------------------------------------------------
 # Stage 3: Fetch, Prepare, Configure & Build App
@@ -414,9 +419,11 @@ bash "$ADAPTER/prepare.sh" "$APP_NAME" "$APP_TITLE" "$APP_SRC" release
 SHARED_JAVA_PKG_DIR="$APP_SRC/$ANDROID_PKG_DIR"
 if [[ -f "$COMMON/android/java/com/anything/common/StoragePermissionHelper.java" ]]; then
     mkdir -p "$SHARED_JAVA_PKG_DIR/src/com/anything/common"
-    cp -f "$COMMON/android/java/com/anything/common/StoragePermissionHelper.java" \
-        "$SHARED_JAVA_PKG_DIR/src/com/anything/common/StoragePermissionHelper.java"
-    echo "Staged shared StoragePermissionHelper.java into $SHARED_JAVA_PKG_DIR/src/com/anything/common/"
+    for jf in "$COMMON/android/java/com/anything/common/"*.java; do
+        [[ -f "$jf" ]] || continue
+        cp -f "$jf" "$SHARED_JAVA_PKG_DIR/src/com/anything/common/$(basename "$jf")"
+    done
+    echo "Staged shared Android Java helpers into $SHARED_JAVA_PKG_DIR/src/com/anything/common/"
 else
     echo "ERROR: Missing shared helper $COMMON/android/java/com/anything/common/StoragePermissionHelper.java" >&2
     exit 1
@@ -522,6 +529,7 @@ export OPENAL_INSTALL_PREFIX="$OPENAL_PREFIX"
 export OPENAL_ROOT="$OPENAL_PREFIX"
 export POPPLER_INSTALL_PREFIX="$POPPLER_PREFIX"
 export DOC_DEPS_INSTALL_PREFIX="$DOC_DEPS_PREFIX"
+export EIGEN3_PREFIX="$EIGEN3_PREFIX"
 export BREEZE_PREFIX="$BREEZE_PREFIX"
 export OPENSSL_ROOT_DIR="${OPENSSL_ROOT_DIR:-$CRAFT_ROOT}"
 
@@ -544,6 +552,17 @@ has_feature openal && PREFIX_PATH="$OPENAL_PREFIX;$PREFIX_PATH"
 has_feature codecs && PREFIX_PATH="$FFMPEG_PREFIX;$PREFIX_PATH"
 has_feature doc_deps && PREFIX_PATH="$DOC_DEPS_PREFIX;$PREFIX_PATH"
 has_feature poppler && PREFIX_PATH="$POPPLER_PREFIX;$PREFIX_PATH"
+has_feature eigen3 && PREFIX_PATH="$EIGEN3_PREFIX;$PREFIX_PATH"
+
+EIGEN3_CMAKE_ARGS=()
+if has_feature eigen3; then
+    EIGEN3_CONFIG_DIR="$EIGEN3_PREFIX/share/eigen3/cmake"
+    if [[ ! -f "$EIGEN3_CONFIG_DIR/Eigen3Config.cmake" && -d "$EIGEN3_PREFIX" ]]; then
+        FOUND_EIGEN_CFG="$(find "$EIGEN3_PREFIX" -maxdepth 6 -name 'Eigen3Config.cmake' 2>/dev/null | head -n 1 || true)"
+        [[ -n "$FOUND_EIGEN_CFG" ]] && EIGEN3_CONFIG_DIR="$(dirname "$FOUND_EIGEN_CFG")"
+    fi
+    EIGEN3_CMAKE_ARGS=(-DEigen3_DIR="$EIGEN3_CONFIG_DIR")
+fi
 
 FFMPEG_CMAKE_ARGS=()
 if has_feature codecs; then
@@ -626,6 +645,7 @@ echo "=== Configure $APP_TITLE ==="
     "${FFMPEG_CMAKE_ARGS[@]}" \
     "${OPENAL_CMAKE_ARGS[@]}" \
     "${OPENSSL_CMAKE_ARGS[@]}" \
+    "${EIGEN3_CMAKE_ARGS[@]}" \
     -DQT_HOST_PATH="$QT_HOST_PATH" \
     -DKF6_HOST_TOOLING="$KF6_HOST_TOOLING" \
     ${EXTRA_CMAKE_ARGS[@]+"${EXTRA_CMAKE_ARGS[@]}"} \
@@ -752,11 +772,14 @@ if has_feature sdl2 && [[ -f "$SDL2_PREFIX/java/org/libsdl/app/SDLAudioManager.j
     cp -f "$SDL2_PREFIX/java/org/libsdl/app/SDLAudioManager.java" "$PKG_DIR/src/org/libsdl/app/SDLAudioManager.java"
 fi
 
-# Shared All Files Access permission helper staged into every app package
+# Shared All Files Access permission + edge-to-edge inset helpers staged into every app package
 if [[ -f "$COMMON/android/java/com/anything/common/StoragePermissionHelper.java" ]]; then
     mkdir -p "$PKG_DIR/src/com/anything/common"
-    cp -f "$COMMON/android/java/com/anything/common/StoragePermissionHelper.java" "$PKG_DIR/src/com/anything/common/StoragePermissionHelper.java"
-    echo "Staged shared StoragePermissionHelper.java into $PKG_DIR/src/com/anything/common/"
+    for jf in "$COMMON/android/java/com/anything/common/"*.java; do
+        [[ -f "$jf" ]] || continue
+        cp -f "$jf" "$PKG_DIR/src/com/anything/common/$(basename "$jf")"
+    done
+    echo "Staged shared Android Java helpers into $PKG_DIR/src/com/anything/common/"
 else
     echo "ERROR: Missing shared helper $COMMON/android/java/com/anything/common/StoragePermissionHelper.java" >&2
     exit 1
@@ -844,6 +867,47 @@ if has_feature kalzium; then
         done < <(find "$KF6_EXTRA_PREFIX/lib" -maxdepth 1 -type f -name "$pat" -print0 2>/dev/null)
     done
     echo "Kalzium bundled libs: $(find "$LIBS_DIR" -maxdepth 1 \( -name 'libscience*.so' -o -name 'libKF6Plotting*.so' -o -name 'libKF6UnitConversion*.so' \) -printf '%f ' 2>/dev/null)"
+fi
+
+# Bundle KStars runtime supports: Qt SQLite driver plugin + QtQuick/QtQml QML modules
+if has_feature kstars; then
+    echo "=== Bundling KStars Qt SQLite driver & QtQuick/QtQml QML modules ==="
+    QSQLITE_FOUND=0
+    for qdir in \
+        "$CRAFT_ROOT/plugins/sqldrivers" \
+        "$CRAFT_ROOT/lib/qt6/plugins/sqldrivers" \
+        "$CRAFT_ROOT/lib/plugins/sqldrivers"; do
+        if [[ -d "$qdir" ]]; then
+            while IFS= read -r -d '' f; do
+                cp -f "$f" "$LIBS_DIR/"
+                QSQLITE_FOUND=1
+            done < <(find "$qdir" -maxdepth 1 -type f -name '*qsqlite*.so' -print0 2>/dev/null)
+        fi
+    done
+    if [[ "$QSQLITE_FOUND" -eq 0 ]]; then
+        while IFS= read -r -d '' f; do
+            cp -f "$f" "$LIBS_DIR/"
+            QSQLITE_FOUND=1
+        done < <(find "$CRAFT_ROOT" -maxdepth 6 -type f -path '*sqldrivers*' -name '*qsqlite*.so' -print0 2>/dev/null)
+    fi
+    if [[ "$QSQLITE_FOUND" -eq 1 ]]; then
+        echo "Bundled Qt SQLite driver plugin(s): $(find "$LIBS_DIR" -maxdepth 1 -name '*qsqlite*.so' -printf '%f ' 2>/dev/null)"
+    else
+        echo "WARNING: Qt SQLite driver plugin (qsqlite) not found under $CRAFT_ROOT; runtime QSQLITE may rely on androiddeployqt" >&2
+    fi
+
+    for qmod in QtQuick QtQml; do
+        for qsrc in "$CRAFT_ROOT/qml/$qmod" "$CRAFT_ROOT/lib/qml/$qmod"; do
+            if [[ -d "$qsrc" ]]; then
+                mkdir -p "$PKG_DIR/assets/qml/$qmod"
+                cp -a "$qsrc/." "$PKG_DIR/assets/qml/$qmod/"
+                find "$PKG_DIR/assets/qml/$qmod" -name '*.so' -exec cp -f {} "$LIBS_DIR/" \; -delete 2>/dev/null || true
+                break
+            fi
+        done
+    done
+    QML_QT_COUNT="$(find "$PKG_DIR/assets/qml" \( -path '*QtQuick*' -o -path '*QtQml*' \) 2>/dev/null | wc -l || true)"
+    echo "Bundled QtQuick/QtQml QML assets: ${QML_QT_COUNT} entries"
 fi
 
 # Bundle KDE QML modules before transitive DT_NEEDED closure passes so QML
