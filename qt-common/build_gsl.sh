@@ -36,6 +36,33 @@ rm -rf "$WORK/src" "$WORK/build"
 mkdir -p "$WORK/src"
 tar -xzf "$TAR" -C "$WORK/src" --strip-components=1
 
+# GSL uses try_run() for IEEE/printf/long-double checks, which fails in Android cross-compiles.
+python3 - "$WORK/src/CMakeLists.txt" "$ABI" <<'PY'
+from pathlib import Path
+import sys
+
+p = Path(sys.argv[1])
+abi = sys.argv[2]
+text = p.read_text(encoding="utf-8")
+old = """  try_run(RUN_RESULT COMPILE_RESULT ${CMAKE_BINARY_DIR} ${SRC_FILE}
+          CMAKE_FLAGS -DLINK_LIBRARIES:STRING=${CMAKE_REQUIRED_LIBRARIES})
+  if (RUN_RESULT EQUAL ${RESULT})
+    set(${VAR} 1)
+  endif ()"""
+new = """  # Android cross-compile: avoid try_run(); assume standard IEEE-754 and long double printf.
+  if ("${VAR}" STREQUAL "__CHAR_UNSIGNED__")
+    if ("${ANDROID_ABI}" STREQUAL "arm64-v8a")
+      set(${VAR} 1)
+    endif ()
+  else ()
+    set(${VAR} 1)
+  endif ()"""
+if old not in text:
+    raise SystemExit("ERROR: GSL check_run_result try_run block not found")
+p.write_text(text.replace(old, new, 1), encoding="utf-8")
+print(f"Patched GSL check_run_result for Android cross-compile ({abi})")
+PY
+
 cmake -G Ninja -S "$WORK/src" -B "$WORK/build" \
     -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
     -DANDROID_ABI="$ABI" \

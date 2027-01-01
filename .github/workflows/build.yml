@@ -359,8 +359,10 @@ jobs:
               break
             fi
             if grep -q "403 Forbidden" "$PULL_LOG"; then
-              echo "docker pull got 403 Forbidden on attempt $i; aborting early for fresh-runner retry"
-              break
+              WAIT=$(( 25 + RANDOM % 20 ))
+              echo "docker pull got 403 Forbidden on attempt $i; retrying in ${WAIT}s..."
+              sleep "$WAIT"
+              continue
             fi
             WAIT=$(( i * 8 + RANDOM % 10 ))
             if [ "$WAIT" -gt 45 ]; then WAIT=45; fi
