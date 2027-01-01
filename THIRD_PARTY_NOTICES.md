@@ -1,6 +1,6 @@
 # Third-Party Notices & License Attribution
 
-**kdenlive-android** is an **unofficial** community Android port and build system for KDE Kdenlive (`com.anything.kdenlive`), KDE Glaxnimate (`com.anything.glaxnimate`), and KDE Kate (`com.anything.kate`). It is not affiliated with, sponsored by, or endorsed by KDE e.V. or the upstream teams.
+**kdenlive-android** is an **unofficial** community Android port and build system for KDE Kdenlive (`com.anything.kdenlive`), KDE Glaxnimate (`com.anything.glaxnimate`), KDE Kate (`com.anything.kate`), and KDE Subtitle Composer (`com.anything.subtitlecomposer`). It is not affiliated with, sponsored by, or endorsed by KDE e.V. or the upstream teams.
 
 The build scripts and adapter code in this repository are licensed under the MIT License (see [LICENSE](LICENSE)). The compiled APKs distribute combined work under **GPL-3.0-or-later** due to GPLv3/GPLv2+ upstream components listed below.
 
@@ -12,6 +12,7 @@ All build scripts, patches, and exact dependency versions used to produce the AP
 - Kdenlive patches: `adapters/kdenlive/patch_kdenlive.py`, `adapters/kdenlive/android_render.h`, `qt-common/plasma_android.h`
 - Glaxnimate patches: `adapters/glaxnimate/patch_glaxnimate.py`, `qt-common/plasma_android.h`
 - Kate patches & Termux/PRoot bridge: `adapters/kate/patch_kate.py`, `adapters/kate/android/`, `qt-common/patch_ktexteditor.py`
+- Subtitle Composer patches & Android bridge: `adapters/subtitlecomposer/patch_subtitlecomposer.py`, `adapters/subtitlecomposer/android/`, `qt-common/build_openal.sh`
 - MLT patches: `qt-common/patch_mlt.py`
 
 ## Bundled Upstream Components
@@ -29,6 +30,7 @@ All build scripts, patches, and exact dependency versions used to produce the AP
 | **FFTW3** (`3.3.10`) | GPL-2.0-or-later | https://www.fftw.org/ |
 | **Glaxnimate** | GPL-3.0-or-later | https://invent.kde.org/graphics/glaxnimate |
 | **Kate** (`27.03.70`) | LGPL-2.0-or-later / GPL-2.0-or-later | https://invent.kde.org/utilities/kate |
+| **Subtitle Composer** (`0.8.2`) | GPL-2.0-or-later | https://invent.kde.org/multimedia/subtitlecomposer |
 | **KTextEditor** (`v6.33.0`) | LGPL-2.0-or-later | https://invent.kde.org/frameworks/ktexteditor |
 | **Termux PRoot runtime** (`proot`, `libtalloc`, `libandroid-shmem`, `xz-utils`, `liblzma`) | GPL-2.0-or-later / LGPL-2.1-or-later / MIT | https://github.com/termux/proot / https://packages.termux.dev/ |
 | **Termux app & proot-distro images** (downloaded at user request, not bundled in APK) | GPL-3.0-only / GPL-3.0-or-later | https://github.com/termux/termux-app / https://github.com/termux/proot-distro |
@@ -45,6 +47,7 @@ All build scripts, patches, and exact dependency versions used to produce the AP
 | **libass** / **fribidi** | ISC / LGPL-2.1-or-later | https://github.com/libass/libass / https://github.com/fribidi/fribidi |
 | **pixman** (`0.44.2`) / **Cairo** (`1.18.2`) | MIT / (LGPL-2.1-only OR MPL-1.1) | https://gitlab.freedesktop.org/pixman/pixman / https://gitlab.freedesktop.org/cairo/cairo |
 | **SDL2** (`2.32.2`) | Zlib | https://github.com/libsdl-org/SDL |
+| **OpenAL Soft** (`1.25.2`) | LGPL-2.0-or-later | https://github.com/kcat/openal-soft |
 | **KDDockWidgets** (`2.4.1`) | GPL-2.0-only / GPL-3.0-only | https://github.com/KDAB/KDDockWidgets |
 | **Qt 6** / **KDE Frameworks 6** / **Breeze** | LGPL-2.1-or-later / LGPL-3.0-or-later / GPL-2.0-or-later | https://invent.kde.org/plasma/breeze / https://invent.kde.org/frameworks |
 

@@ -327,6 +327,7 @@ EXTRA_MEDIA_PREFIX="${EXTRA_MEDIA_PREFIX:-$CACHE_DIR/extra-media-${ABI_SLUG}}"
 FREI0R_PREFIX="${FREI0R_PREFIX:-$CACHE_DIR/frei0r-${ABI_SLUG}}"
 FFMPEG_PREFIX="${FFMPEG_PREFIX:-$CACHE_DIR/ffmpeg-mediacodec-${ABI_SLUG}}"
 MLT_PREFIX="${MLT_PREFIX:-$CACHE_DIR/mlt-${ABI_SLUG}}"
+OPENAL_PREFIX="${OPENAL_PREFIX:-$CACHE_DIR/openal-${ABI_SLUG}}"
 
 if has_feature kddw; then
     echo "=== Stage 2a: KDDockWidgets 2.4.1 ==="
@@ -364,6 +365,10 @@ fi
 if has_feature codecs; then
     echo "=== Stage 2h: FFmpeg 7.1.1 + MediaCodec + full software codecs + libass + tools ==="
     bash "$COMMON/build_codecs.sh" "$FFMPEG_PREFIX" "$WORK_DIR/ffmpeg" "$CRAFT_ROOT" "$SDL2_PREFIX"
+fi
+if has_feature openal; then
+    echo "=== Stage 2h+: OpenAL Soft 1.25.2 (OpenSL ES audio) ==="
+    bash "$COMMON/build_openal.sh" "$OPENAL_PREFIX" "$WORK_DIR/openal"
 fi
 if has_feature mlt; then
     echo "=== Stage 2i: MLT v7.42.0 (MediaCodec + allcodecs + SDL2 + Frei0r + Glaxnimate + extra effects) ==="
@@ -482,7 +487,10 @@ export KF6_EXTRA_PREFIX="$KF6_EXTRA_PREFIX"
 export KTEXTEDITOR_INSTALL_PREFIX="$KTEXTEDITOR_PREFIX"
 export SDL2_INSTALL_PREFIX="$SDL2_PREFIX"
 export FREI0R_INSTALL_PREFIX="$FREI0R_PREFIX"
+export OPENAL_INSTALL_PREFIX="$OPENAL_PREFIX"
+export OPENAL_ROOT="$OPENAL_PREFIX"
 export BREEZE_PREFIX="$BREEZE_PREFIX"
+export OPENSSL_ROOT_DIR="${OPENSSL_ROOT_DIR:-$CRAFT_ROOT}"
 
 QT_CMAKE="$CRAFT_ROOT/bin/qt-cmake"
 [[ -x "$QT_CMAKE" ]] || QT_CMAKE="cmake"
@@ -499,6 +507,7 @@ has_feature kf6_extra && PREFIX_PATH="$KF6_EXTRA_PREFIX;$PREFIX_PATH"
 has_feature kddw && PREFIX_PATH="$KDDW_PREFIX;$PREFIX_PATH"
 has_feature mlt && PREFIX_PATH="$MLT_PREFIX;$PREFIX_PATH"
 has_feature extra_media && PREFIX_PATH="$EXTRA_MEDIA_PREFIX;$PREFIX_PATH"
+has_feature openal && PREFIX_PATH="$OPENAL_PREFIX;$PREFIX_PATH"
 has_feature codecs && PREFIX_PATH="$FFMPEG_PREFIX;$PREFIX_PATH"
 
 FFMPEG_CMAKE_ARGS=()
@@ -523,7 +532,44 @@ if has_feature codecs; then
     )
 fi
 
-export PKG_CONFIG_LIBDIR="$FFMPEG_PREFIX/lib/pkgconfig:$EXTRA_MEDIA_PREFIX/lib/pkgconfig:$MLT_PREFIX/lib/pkgconfig:$KDDW_PREFIX/lib/pkgconfig:$KTEXTEDITOR_PREFIX/lib/pkgconfig:$KF6_EXTRA_PREFIX/lib/pkgconfig:$CRAFT_ROOT/lib/pkgconfig"
+OPENAL_CMAKE_ARGS=()
+if has_feature openal; then
+    OPENAL_CMAKE_ARGS=(
+        -DOPENAL_INCLUDE_DIR="$OPENAL_PREFIX/include"
+        -DOPENAL_LIBRARY="$OPENAL_PREFIX/lib/libopenal.so"
+    )
+fi
+
+OPENSSL_CMAKE_ARGS=()
+if has_feature openal; then
+    OPENSSL_READELF="$(find "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt" -name llvm-readelf \( -type f -o -type l \) 2>/dev/null | head -n 1 || true)"
+    SSL_LIB="$CRAFT_ROOT/lib/libssl.so"
+    CRYPTO_LIB="$CRAFT_ROOT/lib/libcrypto.so"
+    if [[ -f "$CRAFT_ROOT/include/openssl/ssl.h" && -f "$SSL_LIB" && -f "$CRYPTO_LIB" ]]; then
+        SSL_SONAME=""
+        CRYPTO_SONAME=""
+        if [[ -n "$OPENSSL_READELF" ]]; then
+            SSL_SONAME="$("$OPENSSL_READELF" -d "$SSL_LIB" 2>/dev/null | sed -n 's/.*SONAME.*\[\(.*\)\].*/\1/p' | head -n 1 || true)"
+            CRYPTO_SONAME="$("$OPENSSL_READELF" -d "$CRYPTO_LIB" 2>/dev/null | sed -n 's/.*SONAME.*\[\(.*\)\].*/\1/p' | head -n 1 || true)"
+        fi
+        if [[ ( -z "$SSL_SONAME" || "$SSL_SONAME" == "libssl.so" ) && ( -z "$CRYPTO_SONAME" || "$CRYPTO_SONAME" == "libcrypto.so" ) ]]; then
+            OPENSSL_CMAKE_ARGS=(
+                -DOPENSSL_ROOT_DIR="$CRAFT_ROOT"
+                -DOPENSSL_INCLUDE_DIR="$CRAFT_ROOT/include"
+                -DOPENSSL_SSL_LIBRARY="$SSL_LIB"
+                -DOPENSSL_CRYPTO_LIBRARY="$CRYPTO_LIB"
+            )
+        else
+            echo "OpenSSL in $CRAFT_ROOT uses versioned SONAMEs ($SSL_SONAME / $CRYPTO_SONAME); disabling optional OpenSSL"
+            OPENSSL_CMAKE_ARGS=(-DCMAKE_DISABLE_FIND_PACKAGE_OpenSSL=ON)
+        fi
+    else
+        echo "OpenSSL headers/libs not present in $CRAFT_ROOT; disabling optional OpenSSL in $APP_NAME"
+        OPENSSL_CMAKE_ARGS=(-DCMAKE_DISABLE_FIND_PACKAGE_OpenSSL=ON)
+    fi
+fi
+
+export PKG_CONFIG_LIBDIR="$FFMPEG_PREFIX/lib/pkgconfig:$OPENAL_PREFIX/lib/pkgconfig:$EXTRA_MEDIA_PREFIX/lib/pkgconfig:$MLT_PREFIX/lib/pkgconfig:$KDDW_PREFIX/lib/pkgconfig:$KTEXTEDITOR_PREFIX/lib/pkgconfig:$KF6_EXTRA_PREFIX/lib/pkgconfig:$CRAFT_ROOT/lib/pkgconfig"
 export PKG_CONFIG_PATH="$PKG_CONFIG_LIBDIR"
 
 echo "=== Configure $APP_TITLE ==="
@@ -543,6 +589,8 @@ echo "=== Configure $APP_TITLE ==="
     "${ECM_ARGS[@]}" \
     "${KCFG_ARGS[@]}" \
     "${FFMPEG_CMAKE_ARGS[@]}" \
+    "${OPENAL_CMAKE_ARGS[@]}" \
+    "${OPENSSL_CMAKE_ARGS[@]}" \
     -DQT_HOST_PATH="$QT_HOST_PATH" \
     -DKF6_HOST_TOOLING="$KF6_HOST_TOOLING" \
     ${EXTRA_CMAKE_ARGS[@]+"${EXTRA_CMAKE_ARGS[@]}"} \
@@ -734,6 +782,7 @@ if has_feature kf6_extra; then RUNTIME_LIB_ROOTS+=("$KF6_EXTRA_PREFIX/lib"); fi
 if has_feature ktexteditor; then RUNTIME_LIB_ROOTS+=("$KTEXTEDITOR_PREFIX/lib"); fi
 if has_feature sdl2; then RUNTIME_LIB_ROOTS+=("$SDL2_PREFIX/lib"); fi
 if has_feature codecs; then RUNTIME_LIB_ROOTS+=("$FFMPEG_PREFIX/lib"); fi
+if has_feature openal; then RUNTIME_LIB_ROOTS+=("$OPENAL_PREFIX/lib"); fi
 if has_feature mlt; then RUNTIME_LIB_ROOTS+=("$MLT_PREFIX/lib" "$MLT_PREFIX/lib/mlt-7"); fi
 python3 - "$READELF" "$CRAFT_ROOT/lib" "$LIBS_DIR" "${RUNTIME_LIB_ROOTS[@]}" <<'PY'
 from pathlib import Path

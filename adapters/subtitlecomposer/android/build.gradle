@@ -1,0 +1,144 @@
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:8.12.0'
+    }
+}
+
+repositories {
+    google()
+    mavenCentral()
+}
+
+apply plugin: 'com.android.application'
+
+dependencies {
+    implementation fileTree(dir: 'libs', include: ['*.jar', '*.aar'])
+}
+
+ext {
+    abi = System.getenv('ANDROID_ABI') ?: 'arm64-v8a'
+    ndkpath = System.getenv('ANDROID_NDK_ROOT') ?: ''
+    installPrefix = System.getenv('SUBTITLECOMPOSER_INSTALL_PREFIX') ?: System.getenv('APP_INSTALL_PREFIX') ?: ''
+    ffmpegPrefix = System.getenv('FFMPEG_INSTALL_PREFIX') ?: ''
+    openalPrefix = System.getenv('OPENAL_INSTALL_PREFIX') ?: ''
+    qtAndroidBase = project.hasProperty('qt5AndroidDir') ? project.property('qt5AndroidDir') :
+                    (project.hasProperty('qtAndroidDir') ? project.property('qtAndroidDir') : '')
+}
+
+tasks.register('copyFfmpegLibs', Copy) {
+    onlyIf { ffmpegPrefix && file("$ffmpegPrefix/lib").exists() }
+    from "$ffmpegPrefix/lib"
+    into "libs/$abi"
+    include "*.so"
+}
+
+tasks.register('copyOpenalLibs', Copy) {
+    onlyIf { openalPrefix && file("$openalPrefix/lib").exists() }
+    from "$openalPrefix/lib"
+    into "libs/$abi"
+    include "libopenal*.so"
+}
+
+tasks.register('copySubtitleComposerAssets', Copy) {
+    onlyIf { installPrefix && file("$installPrefix/share/subtitlecomposer").exists() }
+    from("$installPrefix/share") {
+        include "subtitlecomposer/**"
+    }
+    into 'assets/share'
+}
+
+android {
+    namespace = "com.anything.subtitlecomposer"
+    compileSdk = 36
+    buildToolsVersion = "36.0.0"
+
+    if (ndkpath) {
+        ndkPath = ndkpath
+    }
+
+    defaultConfig {
+        applicationId = "com.anything.subtitlecomposer"
+        minSdk = 28
+        targetSdk = 36
+        versionCode = (System.getenv('SUBTITLECOMPOSER_VERSION_CODE') ?: System.getenv('APP_VERSION_CODE') ?: '802').toInteger()
+        versionName = System.getenv('SUBTITLECOMPOSER_VERSION_NAME') ?: System.getenv('APP_VERSION_NAME') ?: '0.8.2-android-unofficial'
+        ndk {
+            abiFilters abi
+        }
+    }
+
+    signingConfigs {
+        release {
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
+            def ks = System.getenv('SUBTITLECOMPOSER_KEYSTORE') ?: System.getenv('APP_KEYSTORE') ?: System.getenv('KDENLIVE_KEYSTORE')
+            if (ks && file(ks).exists()) {
+                storeFile = file(ks)
+                storePassword = System.getenv('SUBTITLECOMPOSER_KEYSTORE_PASSWORD') ?: System.getenv('APP_KEYSTORE_PASSWORD') ?: System.getenv('KDENLIVE_KEYSTORE_PASSWORD') ?: 'android'
+                keyAlias = System.getenv('SUBTITLECOMPOSER_KEY_ALIAS') ?: System.getenv('APP_KEY_ALIAS') ?: System.getenv('KDENLIVE_KEY_ALIAS') ?: 'subtitlecomposerandroid'
+                keyPassword = System.getenv('SUBTITLECOMPOSER_KEY_PASSWORD') ?: System.getenv('APP_KEY_PASSWORD') ?: System.getenv('KDENLIVE_KEY_PASSWORD') ?: storePassword
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            // Signing is performed explicitly with zipalign + apksigner (v1/v2/v3)
+            // after androiddeployqt finishes so Qt finds *-release-unsigned.apk cleanly.
+        }
+        debug {
+            applicationIdSuffix ".debug"
+        }
+    }
+
+    packagingOptions {
+        jniLibs {
+            useLegacyPackaging = true
+            pickFirsts += ['**/*.so']
+        }
+    }
+
+    sourceSets {
+        main {
+            manifest.srcFile 'AndroidManifest.xml'
+            java.srcDirs = (qtAndroidBase ? [qtAndroidBase + '/src'] : []) + ['src', 'java']
+            aidl.srcDirs = (qtAndroidBase ? [qtAndroidBase + '/src'] : []) + ['src', 'aidl']
+            res.srcDirs = (qtAndroidBase ? [qtAndroidBase + '/res'] : []) + ['res']
+            assets.srcDirs = ['assets']
+            jniLibs.srcDirs = ['libs', 'lib']
+        }
+    }
+
+    androidResources {
+        ignoreAssetsPattern '!.foajasoie'
+    }
+
+    lint {
+        abortOnError false
+    }
+
+    tasks.register('stripCopiedLibs') {
+        mustRunAfter(copyFfmpegLibs, copyOpenalLibs)
+        doLast {
+            if (!ndkpath) return
+            def stripTool = fileTree("$ndkpath/toolchains/llvm/prebuilt").matching { include '**/llvm-strip' }.files.find { it.exists() }
+            if (!stripTool) return
+            file("libs/$abi").listFiles({ it.name.endsWith('.so') } as FileFilter)?.each { so ->
+                so.setWritable(true)
+                def proc = new ProcessBuilder(stripTool.absolutePath, '--strip-debug', so.absolutePath)
+                    .redirectErrorStream(true)
+                    .start()
+                proc.inputStream.text
+                proc.waitFor()
+            }
+        }
+    }
+}
+
+preBuild.dependsOn(copyFfmpegLibs, copyOpenalLibs, copySubtitleComposerAssets, stripCopiedLibs)
