@@ -229,6 +229,68 @@ PY
     touch "$DEPS_PREFIX/.kdenlive-deps-ok" "$DEPS_PREFIX/.kdenlive-deps-v2-ok"
 fi
 
+# Ensure any newly required Craft packages (e.g. KTextEditor deps) are installed when
+# restoring an older per-ABI cache prefix.
+EXTRA_CRAFT_PKGS=()
+if has_feature ktexteditor; then
+    [[ -d "$CRAFT_ROOT/lib/cmake/KF6SyntaxHighlighting" ]] || EXTRA_CRAFT_PKGS+=("kde/frameworks/tier1/syntax-highlighting")
+    [[ -d "$CRAFT_ROOT/lib/cmake/KF6Parts" ]] || EXTRA_CRAFT_PKGS+=("kde/frameworks/tier3/kparts")
+    [[ -d "$CRAFT_ROOT/lib/cmake/KF6Sonnet" || -d "$CRAFT_ROOT/lib/cmake/KF6SonnetCore" ]] || EXTRA_CRAFT_PKGS+=("kde/frameworks/tier1/sonnet")
+    [[ -d "$CRAFT_ROOT/lib/cmake/KF6WindowSystem" ]] || EXTRA_CRAFT_PKGS+=("kde/frameworks/tier1/kwindowsystem")
+    [[ -d "$CRAFT_ROOT/lib/cmake/KF6ColorScheme" ]] || EXTRA_CRAFT_PKGS+=("kde/frameworks/tier2/kcolorscheme")
+fi
+if [[ "${#EXTRA_CRAFT_PKGS[@]}" -gt 0 ]]; then
+    echo "Installing extra Craft packages for $APP_NAME ($ANDROID_ABI): ${EXTRA_CRAFT_PKGS[*]}"
+    CRAFT_WORK="$WORK_DIR/craft-stage"
+    mkdir -p "$CRAFT_WORK" "$WORK_DIR/craft-downloads" /mnt/craft-android
+    (
+        cd "$CRAFT_WORK"
+        [[ -d craftmaster ]] || git clone --depth=1 https://invent.kde.org/packaging/craftmaster.git
+        [[ -d craft-ci ]] || git clone --depth=1 https://invent.kde.org/sysadmin/craft-ci.git
+        CRAFT_INI="$CRAFT_WORK/local-craft.ini"
+        python3 - "$COMMON/craft.ini" "$ADAPTER/craft.ini" "$CRAFT_INI" "$WORK_DIR/craft-downloads" <<'PY'
+import configparser
+import sys
+from pathlib import Path
+
+common_ini, adapter_ini, out_ini, dl_dir = sys.argv[1:5]
+cp = configparser.ConfigParser(interpolation=None, allow_no_value=True, strict=False)
+cp.optionxform = str
+cp.read(common_ini, encoding="utf-8")
+if Path(adapter_ini).is_file():
+    cp.read(adapter_ini, encoding="utf-8")
+if not cp.has_section("Variables"):
+    cp.add_section("Variables")
+cp.set("Variables", "Root", "/home/user")
+if not cp.has_section("Paths"):
+    cp.add_section("Paths")
+cp.set("Paths", "DownloadDir", dl_dir)
+with open(out_ini, "w", encoding="utf-8") as f:
+    cp.write(f)
+PY
+        if [[ ! -d "/home/user/${CRAFT_ROOT_NAME}/lib/cmake/Qt6" ]]; then
+            mkdir -p "/home/user/${CRAFT_ROOT_NAME}"
+            cp -a "$CRAFT_ROOT/." "/home/user/${CRAFT_ROOT_NAME}/" || true
+        fi
+        for pkg in "${EXTRA_CRAFT_PKGS[@]}"; do
+            python3 craftmaster/CraftMaster.py \
+                --config craft-ci/qt6/CraftConfig.ini \
+                --config-override "$CRAFT_INI" \
+                --target "$CRAFT_TARGET" \
+                -c -i "$pkg"
+        done
+    )
+    if [[ "/home/user/${CRAFT_ROOT_NAME}" != "$CRAFT_ROOT" ]]; then
+        for d in lib include share bin plugins qml mkspecs libexec jar metatypes modules; do
+            [[ -d "/home/user/${CRAFT_ROOT_NAME}/$d" ]] && cp -a "/home/user/${CRAFT_ROOT_NAME}/$d/." "$CRAFT_ROOT/$d/" 2>/dev/null || true
+        done
+    fi
+    mkdir -p "$DEPS_PREFIX/prefix"
+    for d in lib include share bin plugins qml mkspecs libexec jar metatypes modules; do
+        [[ -d "$CRAFT_ROOT/$d" ]] && cp -a "$CRAFT_ROOT/$d/." "$DEPS_PREFIX/prefix/$d/" 2>/dev/null || true
+    done
+fi
+
 # Resolve ECM (>= 6.21.0) once for Breeze/KF6/app builds
 ECM_FOUND="$(find "$CRAFT_ROOT" "$QT_HOST_PATH" "$KF6_HOST_TOOLING" /usr/share -maxdepth 5 -name 'ECMConfig.cmake' 2>/dev/null | head -n 1 || true)"
 ECM_DIR=""
