@@ -22,7 +22,7 @@ Port of [KDE Glaxnimate](https://invent.kde.org/graphics/glaxnimate) (`0.6.70`) 
 - **Cairo Formats**: Static **Cairo 1.18.2 + pixman 0.44.2** from `qt-common/build_extra_media.sh` (`GLAXNIMATE_CAIRO_ENABLED=ON`) for PDF/PostScript import/export.
 - **Assets**: Upstream `data/palettes`, `data/images`, `data/templates`, `data/plugins`, `data/emoji/sets.json`, plus Noto Emoji SVGs/PNGs fetched during build and packaged into APK `assets/share/glaxnimate/glaxnimate/`. Core data (`images`, `palettes`, `templates`, `plugins`, `emoji/sets.json`) is extracted to app-private storage on first launch so Qt directory/palette/template/intent APIs use POSIX paths.
 - **Intents**: Handles `ACTION_VIEW` for `.rawr`, `.svg`, `.json`, `.tgs` via `GlaxnimateActivity` → JNI `openIntent` (local files opened directly; `content://` URIs copied to app cache).
-- **In-Process File Dialogs**: `QFileDialog` runs with `DontUseNativeDialog` inside `PlasmaPopupWM` so Open/Save/Save As/Export return writable POSIX paths.
+- **In-Process File Dialogs**: `QFileDialog` runs with `DontUseNativeDialog` inside `PlasmaPopupWM` so Open/Save/Save As/Export return writable POSIX paths, defaulting to `/storage/emulated/0` instead of `/`, `/data/app/...`, or app-private storage.
 - **Adaptive Icon**: Adaptive launcher icon derived from upstream Glaxnimate `logo.svg` / `icon.png` (`mipmap-anydpi-v26/ic_launcher.xml` + vector foreground/background + legacy PNG densities + splash logo).
 
 ## Disabled on Android (with reasons)

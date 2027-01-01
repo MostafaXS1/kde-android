@@ -51,6 +51,7 @@
 #include <QMenuBar>
 #include <QCoreApplication>
 #include <QGuiApplication>
+#include <QMetaObject>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -102,6 +103,70 @@ inline QString longPressFilePath()
         base = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     }
     return base.isEmpty() ? QString() : (base + QStringLiteral("/long_press_ms.txt"));
+}
+
+// Shared storage root used as the default location for file dialogs / file pickers across
+// all kde-android apps (instead of "/", /data/app/..., or app-private /data/user/0/...).
+inline QString androidDefaultStorageDir()
+{
+    for (const QString &cand : {QStringLiteral("/storage/emulated/0"), QStringLiteral("/sdcard")}) {
+        if (QDir(cand).exists()) {
+            return cand;
+        }
+    }
+    return QStringLiteral("/storage/emulated/0");
+}
+
+inline bool shouldResetFileDialogDir(const QString &dir)
+{
+    if (dir.isEmpty() || dir == QLatin1String("/")
+        || dir == QLatin1String("/sdcard") || dir == QLatin1String("/storage/self/primary")) {
+        return true;
+    }
+    if (dir == QLatin1String("/data") || dir.startsWith(QLatin1String("/data/"))
+        || dir == QLatin1String("/system") || dir.startsWith(QLatin1String("/system/"))
+        || dir == QLatin1String("/vendor") || dir.startsWith(QLatin1String("/vendor/"))
+        || dir == QLatin1String("/apex") || dir.startsWith(QLatin1String("/apex/"))
+        || dir == QLatin1String("/product") || dir.startsWith(QLatin1String("/product/"))) {
+        return true;
+    }
+    if (dir.contains(QLatin1String("/Android/data/")) || dir.endsWith(QLatin1String("/Android/data"))
+        || dir.contains(QLatin1String("/Android/obb/")) || dir.endsWith(QLatin1String("/Android/obb"))) {
+        return true;
+    }
+    return false;
+}
+
+inline QList<QWidget *> findKFileWidgets(QWidget *w)
+{
+    QList<QWidget *> result;
+    if (!w) {
+        return result;
+    }
+    if (w->inherits("KFileWidget")) {
+        result.append(w);
+    }
+    for (QWidget *c : w->findChildren<QWidget *>()) {
+        if (c && c->inherits("KFileWidget")) {
+            result.append(c);
+        }
+    }
+    return result;
+}
+
+inline void resetKFileWidgetDirectory(QWidget *w, const QString &storageRoot)
+{
+    const QUrl target = QUrl::fromLocalFile(storageRoot);
+    for (QWidget *kfw : findKFileWidgets(w)) {
+        const bool setDirOk = QMetaObject::invokeMethod(
+            kfw, "setDirectory", Qt::DirectConnection, Q_ARG(QUrl, target));
+        if (!setDirOk) {
+            QMetaObject::invokeMethod(
+                kfw, "setStartDir", Qt::DirectConnection, Q_ARG(QUrl, target));
+        }
+        qInfo() << "PlasmaPopupWM KFileWidget directory ->" << storageRoot
+                << "(setDirectory ok=" << setDirOk << ")";
+    }
 }
 
 inline void enforceMainWindowTopBars(QMainWindow *mw, bool force = false);
@@ -2267,51 +2332,40 @@ private:
         // every QFileDialog uses Qt's in-process QFileSystemModel returning real POSIX paths.
         if (auto *fd = qobject_cast<QFileDialog *>(w)) {
             fd->setOption(QFileDialog::DontUseNativeDialog, true);
-            if (fd->sidebarUrls().isEmpty()) {
-                QList<QUrl> urls;
-#ifdef PLASMA_ANDROID_PREFER_WRITABLE_FILEDIALOG_DIR
-                const QString homeDir = QDir::homePath();
-                if (!homeDir.isEmpty() && QDir(homeDir).exists()) {
-                    urls.append(QUrl::fromLocalFile(homeDir));
+            const QString storageRoot = androidDefaultStorageDir();
+            QList<QUrl> urls;
+            for (const QString &cand : {storageRoot,
+                                        storageRoot + QStringLiteral("/Download"),
+                                        storageRoot + QStringLiteral("/DCIM"),
+                                        storageRoot + QStringLiteral("/Pictures"),
+                                        storageRoot + QStringLiteral("/Movies"),
+                                        storageRoot + QStringLiteral("/Music"),
+                                        storageRoot + QStringLiteral("/Documents")}) {
+                if (QDir(cand).exists()) {
+                    urls.append(QUrl::fromLocalFile(cand));
                 }
-#endif
-                for (const QString &cand : {QStringLiteral("/storage/emulated/0/Movies"),
-                                            QStringLiteral("/storage/emulated/0/Download"),
-                                            QStringLiteral("/storage/emulated/0/DCIM"),
-                                            QStringLiteral("/storage/emulated/0/Music"),
-                                            QStringLiteral("/storage/emulated/0/Pictures"),
-                                            QStringLiteral("/storage/emulated/0")}) {
-                    if (QDir(cand).exists()) {
-                        urls.append(QUrl::fromLocalFile(cand));
+            }
+            if (!urls.isEmpty()) {
+                const QList<QUrl> existing = fd->sidebarUrls();
+                for (const QUrl &u : existing) {
+                    if (!urls.contains(u)) {
+                        urls.append(u);
                     }
                 }
-                if (!urls.isEmpty()) {
-                    fd->setSidebarUrls(urls);
-                }
+                fd->setSidebarUrls(urls);
             }
             const QString curDir = fd->directory().absolutePath();
-            bool keepWritableDir = false;
-#ifdef PLASMA_ANDROID_PREFER_WRITABLE_FILEDIALOG_DIR
-            if (!curDir.isEmpty() && curDir != QLatin1String("/")
-                && !curDir.contains(QLatin1String("/Android/data/"))) {
-                const QFileInfo curDirInfo(curDir);
-                keepWritableDir = curDirInfo.exists() && curDirInfo.isDir() && curDirInfo.isWritable();
+            const bool keepCurDir = !curDir.isEmpty()
+                && !shouldResetFileDialogDir(curDir)
+                && QDir(curDir).exists();
+            if (!keepCurDir && QDir(storageRoot).exists()) {
+                fd->setDirectory(storageRoot);
             }
-#endif
-            if (!keepWritableDir
-                && (curDir.isEmpty() || curDir == QLatin1String("/")
-                || curDir.startsWith(QLatin1String("/data/"))
-                || curDir.contains(QLatin1String("/Android/data/")))) {
-                for (const QString &cand : {QStringLiteral("/storage/emulated/0/Movies"),
-                                            QStringLiteral("/storage/emulated/0/Download"),
-                                            QStringLiteral("/storage/emulated/0")}) {
-                    if (QDir(cand).exists()) {
-                        fd->setDirectory(cand);
-                        break;
-                    }
-                }
-            }
+            qInfo() << "PlasmaPopupWM file dialog directory:"
+                    << fd->directory().absolutePath()
+                    << "(was" << curDir << ") sidebar=" << fd->sidebarUrls().size();
         }
+        resetKFileWidgetDirectory(w, androidDefaultStorageDir());
 
         w->setProperty("_plasma_wm_wrapped", true);
         if (QMainWindow *mw = findVisibleMainWindow()) {
@@ -2429,6 +2483,14 @@ private:
 
 inline void setupPlasmaAndPopupWM(QApplication &app)
 {
+#ifdef Q_OS_ANDROID
+    // Default every app's working directory (and QFileDialog without explicit dir) to
+    // /storage/emulated/0 instead of "/" or /data/app/... / app-private storage.
+    const QString storageRoot = androidDefaultStorageDir();
+    if (QDir(storageRoot).exists() && QDir::setCurrent(storageRoot)) {
+        qInfo() << "PlasmaPopupWM default storage dir:" << storageRoot;
+    }
+#endif
     // Force in-window QMenuBars regardless of when this is invoked relative to QApplication.
     QCoreApplication::setAttribute(Qt::AA_DontUseNativeMenuBar, true);
     // Force in-process Qt file dialogs on Android so Open/Save/Save As/Export return writable

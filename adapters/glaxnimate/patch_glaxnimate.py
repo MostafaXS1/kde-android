@@ -1064,7 +1064,6 @@ using namespace glaxnimate;""",
             openUri(initialIntent);
         }
     }
-#ifdef Q_OS_ANDROID
     QTimer::singleShot(350, &window, [&window]() { window.view_fit(); });
 #endif
 
