@@ -2046,9 +2046,13 @@ def patch_opsdeveloper(root: Path) -> None:
         "        return;\n",
         "opsdeveloper.cpp updateAlgoList head",
     )
-    # Close #else at end of updateAlgoList (last function)
-    if not text.rstrip().endswith("#endif"):
-        text = text.rstrip() + "\n#endif\n"
+    # Close #else before the closing brace of updateAlgoList (last function)
+    text = replace_exact(
+        text,
+        "    algoCombo->blockSignals(false);\n}",
+        "    algoCombo->blockSignals(false);\n#endif\n}",
+        "opsdeveloper.cpp updateAlgoList end",
+    )
     path.write_text(text, encoding="utf-8")
     print("kstars/options/opsdeveloper.cpp: patched for Android")
 
