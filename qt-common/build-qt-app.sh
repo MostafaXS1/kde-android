@@ -1648,7 +1648,28 @@ else:
         print("Installed patched override:", dst)
 PY
 
-cmake --build "$APP_BUILD" --target "${MAIN_TARGET}_make_apk" || cmake --build "$APP_BUILD" --target apk
+set +e
+cmake --build "$APP_BUILD" --target "${MAIN_TARGET}_make_apk"
+MAKE_APK_RC=$?
+if [[ "$MAKE_APK_RC" -ne 0 ]]; then
+    cmake --build "$APP_BUILD" --target apk
+    MAKE_APK_RC=$?
+fi
+set -e
+if [[ "$MAKE_APK_RC" -ne 0 ]]; then
+    # androiddeployqt invokes Gradle assembleRelease and then expects an unsigned
+    # android-build-release-unsigned.apk to copy. When signingConfigs.release is
+    # attached in build.gradle, Gradle emits a signed android-build-release.apk and
+    # androiddeployqt exits 20 (CannotCopyApk). Continue with the Gradle-signed APK
+    # if Gradle produced one; otherwise fail the build.
+    GRADLE_SIGNED_APK="$(find "$ANDROID_BUILD_DIR/build/outputs/apk/release" -maxdepth 1 -type f -name '*.apk' ! -name '*-unsigned.apk' 2>/dev/null | sort | head -n 1 || true)"
+    if [[ -n "$GRADLE_SIGNED_APK" && -f "$GRADLE_SIGNED_APK" ]]; then
+        echo "NOTE: androiddeployqt exited $MAKE_APK_RC after Gradle signed the release APK; continuing with $GRADLE_SIGNED_APK"
+    else
+        echo "ERROR: APK build failed (exit $MAKE_APK_RC) and no Gradle-signed release APK was produced" >&2
+        exit 1
+    fi
+fi
 
 BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
 if [[ ! -x "$BUILD_TOOLS/zipalign" ]]; then
