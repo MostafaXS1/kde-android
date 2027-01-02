@@ -6,6 +6,7 @@ class QMainWindow;
 
 namespace calligrawords_android {
 
+void preInitApplication();
 void setupApplication(QApplication &app);
 void markReady();
 void deliverIntent(const QString &uri);

@@ -111,10 +111,11 @@ void configureAllMainWindows()
 
 } // namespace
 
-void setupApplication(QApplication &app)
+void preInitApplication()
 {
 #ifdef Q_OS_ANDROID
-    app.addLibraryPath(QCoreApplication::applicationDirPath());
+    // Register the Breeze icon resource and configure QIcon/KIconLoader theme paths
+    // before KoApplication constructs QApplication/KIconLoader and queries QIcon::fromTheme.
     const QString home = QString::fromLocal8Bit(qgetenv("HOME"));
     const QString iconsBase = home + QStringLiteral("/icons");
     const QString breezeDarkRcc = iconsBase + QStringLiteral("/breeze/breeze-icons-dark.rcc");
@@ -129,16 +130,44 @@ void setupApplication(QApplication &app)
     if (!iconPaths.contains(QStringLiteral(":/icons"))) {
         iconPaths.prepend(QStringLiteral(":/icons"));
     }
-    if (!home.isEmpty() && QDir(iconsBase).exists() && !iconPaths.contains(iconsBase)) {
-        iconPaths.prepend(iconsBase);
+    if (!home.isEmpty()) {
+        const QString calligraIconsBase = home + QStringLiteral("/calligra/icons");
+        if (QDir(calligraIconsBase).exists() && !iconPaths.contains(calligraIconsBase)) {
+            iconPaths.prepend(calligraIconsBase);
+        }
+        if (QDir(iconsBase).exists() && !iconPaths.contains(iconsBase)) {
+            iconPaths.prepend(iconsBase);
+        }
     }
     QIcon::setThemeSearchPaths(iconPaths);
-    plasma_android::setupIconThemePaths();
+    plasma_android::setupIconFallbackPaths();
     QIcon::setThemeName(QStringLiteral("breeze-dark"));
     QIcon::setFallbackThemeName(QStringLiteral("breeze"));
+    qInfo() << "Calligra Android icon pre-init: rcc=" << QFile::exists(breezeDarkRcc)
+            << "iconsBase=" << QDir(iconsBase).exists()
+            << "fallbackDirs=" << QIcon::fallbackSearchPaths().size();
+#endif
+}
+
+void setupApplication(QApplication &app)
+{
+#ifdef Q_OS_ANDROID
+    preInitApplication();
+    app.addLibraryPath(QCoreApplication::applicationDirPath());
+    plasma_android::setupIconThemePaths();
+    const QString home = QString::fromLocal8Bit(qgetenv("HOME"));
+    const QString iconsBase = home + QStringLiteral("/icons");
     const QString appPng = iconsBase + QStringLiteral("/hicolor/128x128/apps/calligrasheets.png");
     if (QFile::exists(appPng)) {
-        QIcon::setFallbackSearchPaths(QStringList() << (iconsBase + QStringLiteral("/hicolor/128x128/apps")) << iconsBase);
+        QStringList fallbackPaths = QIcon::fallbackSearchPaths();
+        const QString appIconDir = iconsBase + QStringLiteral("/hicolor/128x128/apps");
+        if (!fallbackPaths.contains(appIconDir)) {
+            fallbackPaths.append(appIconDir);
+        }
+        if (!fallbackPaths.contains(iconsBase)) {
+            fallbackPaths.append(iconsBase);
+        }
+        QIcon::setFallbackSearchPaths(fallbackPaths);
         app.setWindowIcon(QIcon(appPng));
     } else {
         const QIcon ic = QIcon::fromTheme(QStringLiteral("calligrasheets"));

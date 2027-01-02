@@ -10,7 +10,8 @@
 #
 # Usage: build_calligra_core.sh <prefix> <craft-root> <ecm-dir> <work-dir>
 set -Eeuo pipefail
-# CACHE_KEY_REV: 3 (Calligra core + Eigen/LaTeX fixes; persist Calligra+Plan core caches)
+# CACHE_KEY_REV: 4 (parented KTitleWidget tool-switch crash fix; rebuild stale core cache)
+STAMP_REV="4"
 
 PREFIX="${1:?Usage: build_calligra_core.sh <prefix> <craft-root> <ecm-dir> <work-dir>}"
 CRAFT_ROOT="${2:?}"
@@ -32,8 +33,8 @@ ANDROID_HOME="${ANDROID_HOME:-/opt/android-sdk}"
 
 [[ -n "$NDK" && -d "$NDK" ]] || { echo "ERROR: ANDROID_NDK_ROOT not set" >&2; exit 1; }
 
-if [[ -f "$PREFIX/.calligra-core-ok" ]]; then
-    echo "Shared Calligra core ($ABI) already cached at $PREFIX"
+if [[ -f "$PREFIX/.calligra-core-ok" && "$(cat "$PREFIX/.calligra-core-rev" 2>/dev/null || true)" == "$STAMP_REV" ]]; then
+    echo "Shared Calligra core ($ABI) already cached at $PREFIX (rev $STAMP_REV)"
     exit 0
 fi
 
@@ -385,5 +386,6 @@ du -sh "$PREFIX" || true
 find "$PREFIX/lib" -maxdepth 1 -type f -name '*.so*' -printf '%f\n' | sort | head -80 || true
 echo "Plugins:"
 find "$PREFIX" -type f -name '*.so' -path '*/plugins/*' -printf '%P\n' | sort | head -120 || true
+printf '%s\n' "$STAMP_REV" > "$PREFIX/.calligra-core-rev"
 date -u +%FT%TZ > "$PREFIX/.calligra-core-ok"
-echo "SUCCESS: Shared Calligra core ($ABI) cached at $PREFIX"
+echo "SUCCESS: Shared Calligra core ($ABI, rev $STAMP_REV) cached at $PREFIX"

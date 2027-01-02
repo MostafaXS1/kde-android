@@ -245,6 +245,43 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Restore Signing Keystore
+        env:
+          KDENLIVE_KEYSTORE_BASE64: ${{ secrets.KDENLIVE_KEYSTORE_BASE64 || secrets.KEYSTORE_BASE64 }}
+          KDENLIVE_KEYSTORE_PASSWORD: ${{ secrets.KDENLIVE_KEYSTORE_PASSWORD || secrets.KEYSTORE_PASSWORD }}
+          KDENLIVE_KEY_ALIAS: ${{ secrets.KDENLIVE_KEY_ALIAS || secrets.KEY_ALIAS }}
+          KDENLIVE_KEY_PASSWORD: ${{ secrets.KDENLIVE_KEY_PASSWORD || secrets.KEY_PASSWORD || secrets.KDENLIVE_KEYSTORE_PASSWORD || secrets.KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "$KDENLIVE_KEYSTORE_BASE64" ]; then
+            mkdir -p keys
+            echo "$KDENLIVE_KEYSTORE_BASE64" | base64 -d > keys/kde-android-builder.jks
+            # Keep the checked-in password when no secret password is configured.
+            if [ -n "$KDENLIVE_KEYSTORE_PASSWORD" ]; then
+              printf '%s' "$KDENLIVE_KEYSTORE_PASSWORD" > keys/.keystore-password
+            elif [ -n "$KDENLIVE_KEY_PASSWORD" ]; then
+              printf '%s' "$KDENLIVE_KEY_PASSWORD" > keys/.keystore-password
+            fi
+            chmod 700 keys
+            chmod 600 keys/kde-android-builder.jks keys/.keystore-password
+          fi
+          if [ ! -f keys/kde-android-builder.jks ] || [ ! -f keys/.keystore-password ]; then
+            if [[ "${GITHUB_REF:-}" == refs/tags/* ]]; then
+              echo "::error::Persistent signing keystore is missing for release tag build" >&2
+              exit 1
+            fi
+            echo "::warning::No persistent signing keystore configured; build will use ephemeral signing on non-release runs" >&2
+            exit 0
+          fi
+          KEY_ALIAS="${KDENLIVE_KEY_ALIAS:-kdenliveandroid}"
+          STORE_PASS="$(tr -d '\r\n' < keys/.keystore-password)"
+          if ! keytool -list -keystore keys/kde-android-builder.jks -storepass "$STORE_PASS" -alias "$KEY_ALIAS" >/dev/null 2>&1; then
+            echo "::error::Invalid persistent signing keystore, password, or alias '$KEY_ALIAS'" >&2
+            exit 1
+          fi
+          echo "Validated persistent signing keystore (alias=$KEY_ALIAS)"
+          keytool -list -keystore keys/kde-android-builder.jks -storepass "$STORE_PASS" -alias "$KEY_ALIAS" | grep -E "SHA-256|SHA256|Certificate fingerprint|Valid from" || true
+
       - name: Free runner disk space
         run: |
           df -h
@@ -396,7 +433,9 @@ jobs:
           KDENLIVE_KEY_PASSWORD: ${{ secrets.KDENLIVE_KEY_PASSWORD }}
           KDENLIVE_VERSION_NAME: ${{ steps.ver.outputs.version_name }}
           KDENLIVE_VERSION_CODE: ${{ steps.ver.outputs.version_code }}
-          EXPECTED_CERT_SHA256: ${{ secrets.KDENLIVE_KEYSTORE_BASE64 != '' && 'B5:BB:D2:D5:1C:13:D3:FD:08:A9:05:23:92:72:2E:54:F7:3B:6F:71:8F:D1:82:66:26:52:17:6B:5F:FD:18:CC' || '' }}
+          EXPECTED_CERT_SHA256: 'B5:BB:D2:D5:1C:13:D3:FD:08:A9:05:23:92:72:2E:54:F7:3B:6F:71:8F:D1:82:66:26:52:17:6B:5F:FD:18:CC'
+          KDENLIVE_REQUIRE_PERSISTENT_SIGNING: ${{ needs.prepare.outputs.is_release == 'true' || github.event.inputs.publish_release == 'true' }}
+          GITHUB_REF: ${{ github.ref }}
         run: |
           set -euo pipefail
           mkdir -p ".kdenlive-cache/${ABI}" output logs
@@ -414,6 +453,8 @@ jobs:
             -e KDENLIVE_VERSION_NAME \
             -e KDENLIVE_VERSION_CODE \
             -e EXPECTED_CERT_SHA256 \
+            -e KDENLIVE_REQUIRE_PERSISTENT_SIGNING \
+            -e GITHUB_REF \
             invent-registry.kde.org/sysadmin/ci-images/android-qt611-ci:latest \
             bash /ws/build.sh "$APP_NAME" --abi "$ABI" 2>&1 | tee "logs/${APP_NAME}-${ABI}-build.log"
           APK_PATH="output/${APP_NAME}-${ABI}.apk"

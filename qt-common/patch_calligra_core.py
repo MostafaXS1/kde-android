@@ -1625,6 +1625,39 @@ def patch_standard_paths(root: Path) -> None:
     msg(f"mapped GenericDataLocation -> AppDataLocation in {changed} source files")
 
 
+def patch_ko_mode_box(root: Path) -> None:
+    """Parent KTitleWidget before setText()/show() on Android.
+
+    KoModeBox::setOptionWidgets() creates 'new KTitleWidget' without a parent and
+    calls setText(), which calls show() on a transient top-level window before the
+    widget is added to the layout. On Android each top-level window creates a new
+    QtWindow/SurfaceView asynchronously; the immediate QWidget/QWindow expose flush
+    then asks Qt's OpenGL platform window for its EGL surface while the Android UI
+    thread may be blocked in QAndroidInputContext::runOnQtThread(), tripping Qt's
+    Android deadlock protector and aborting the app on tool switches. Giving the
+    title widget its future parent layout owner first keeps it a child widget so no
+    transient native window/EGL surface is created.
+    """
+    p = root / "libs/widgets/KoModeBox.cpp"
+    text = p.read_text(encoding="utf-8")
+    if "CALLIGRA_ANDROID_PARENTED_TITLE" in text:
+        return
+    pat = re.compile(r"(?m)^([ \t]*)auto title = new KTitleWidget;[ \t]*$")
+    matches = list(pat.finditer(text))
+    if len(matches) != 1:
+        raise SystemExit(
+            f"ERROR: KoModeBox parent KTitleWidget: expected 1 anchor in {p}, found {len(matches)}"
+        )
+    m = matches[0]
+    indent = m.group(1)
+    replacement = (
+        f"{indent}// CALLIGRA_ANDROID_PARENTED_TITLE\n"
+        f"{indent}auto title = new KTitleWidget(d->addedWidgets[d->activeId]);"
+    )
+    p.write_text(text[: m.start()] + replacement + text[m.end() :], encoding="utf-8")
+    msg(f"patched KoModeBox parent KTitleWidget before setText/show: {p}")
+
+
 def main() -> None:
     if len(sys.argv) != 2:
         raise SystemExit("Usage: patch_calligra_core.py <calligra-source-dir>")
@@ -1636,6 +1669,7 @@ def main() -> None:
     patch_subdir_cmake(root)
     patch_libs_main(root)
     patch_standard_paths(root)
+    patch_ko_mode_box(root)
     msg("done")
 
 

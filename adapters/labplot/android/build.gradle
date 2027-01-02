@@ -62,12 +62,46 @@ android {
             enableV1Signing = true
             enableV2Signing = true
             enableV3Signing = true
+            enableV4Signing = true
+            // Resolve per-app / shared signing env vars, with the checked-in persistent
+            // builder keystore (keys/kde-android-builder.jks + keys/.keystore-password)
+            // as fallback so release builds always keep the same signing identity.
             def ks = System.getenv('LABPLOT_KEYSTORE') ?: System.getenv('APP_KEYSTORE') ?: System.getenv('KDENLIVE_KEYSTORE')
-            if (ks && file(ks).exists()) {
-                storeFile = file(ks)
-                storePassword = System.getenv('LABPLOT_KEYSTORE_PASSWORD') ?: System.getenv('APP_KEYSTORE_PASSWORD') ?: System.getenv('KDENLIVE_KEYSTORE_PASSWORD') ?: 'android'
-                keyAlias = System.getenv('LABPLOT_KEY_ALIAS') ?: System.getenv('APP_KEY_ALIAS') ?: System.getenv('KDENLIVE_KEY_ALIAS') ?: 'labplotandroid'
-                keyPassword = System.getenv('LABPLOT_KEY_PASSWORD') ?: System.getenv('APP_KEY_PASSWORD') ?: System.getenv('KDENLIVE_KEY_PASSWORD') ?: storePassword
+            def pass = System.getenv('LABPLOT_KEYSTORE_PASSWORD') ?: System.getenv('APP_KEYSTORE_PASSWORD') ?: System.getenv('KDENLIVE_KEYSTORE_PASSWORD')
+            def alias = System.getenv('LABPLOT_KEY_ALIAS') ?: System.getenv('APP_KEY_ALIAS') ?: System.getenv('KDENLIVE_KEY_ALIAS')
+            def keyPass = System.getenv('LABPLOT_KEY_PASSWORD') ?: System.getenv('APP_KEY_PASSWORD') ?: System.getenv('KDENLIVE_KEY_PASSWORD')
+            if (ks == null || !file(ks).exists()) {
+                def candidates = []
+                def cur = project.rootDir
+                for (int i = 0; i < 8 && cur != null; i++) {
+                    candidates.add(new File(cur, 'keys/kde-android-builder.jks'))
+                    cur = cur.parentFile
+                }
+                def wsDir = System.getenv('WS')
+                if (wsDir != null) {
+                    candidates.add(new File(wsDir, 'keys/kde-android-builder.jks'))
+                }
+                for (def cand : candidates) {
+                    if (cand.exists()) {
+                        ks = cand.absolutePath
+                        if (pass == null) {
+                            def passFile = new File(cand.parentFile, '.keystore-password')
+                            if (passFile.exists()) {
+                                pass = passFile.text.trim()
+                                if (keyPass == null) {
+                                    keyPass = pass
+                                }
+                            }
+                        }
+                        break
+                    }
+                }
+            }
+            if (ks != null && file(ks).exists()) {
+                storeFile file(ks)
+                storePassword pass ?: 'android'
+                keyAlias alias ?: 'kdenliveandroid'
+                keyPassword keyPass ?: pass ?: 'android'
             }
         }
     }
@@ -75,8 +109,9 @@ android {
     buildTypes {
         release {
             minifyEnabled false
-            // Signing is performed explicitly with zipalign + apksigner (v1/v2/v3)
-            // after androiddeployqt finishes so Qt finds *-release-unsigned.apk cleanly.
+            signingConfig signingConfigs.release
+            // Gradle signs with signingConfigs.release (v1/v2/v3/v4); build-qt-app.sh verifies the
+            // signature and falls back to zipalign + apksigner when the produced APK is unsigned.
         }
         debug {
             applicationIdSuffix ".debug"

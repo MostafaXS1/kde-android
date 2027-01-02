@@ -30,6 +30,9 @@ static KAboutData *newAndroidAboutData()
 int main(int argc, char **argv)
 {
     QLoggingCategory::setFilterRules(QStringLiteral("calligra.*.debug=false\ncalligra.*.warning=true"));
+#ifdef Q_OS_ANDROID
+    @@APP_BRIDGE_NS@@::preInitApplication();
+#endif
     KoApplication app(QByteArrayLiteral("@@APP_MIME@@"),
                       QStringLiteral("@@APP_DESKTOP@@"),
                       newAndroidAboutData,

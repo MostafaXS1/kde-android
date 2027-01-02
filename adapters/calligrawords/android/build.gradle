@@ -58,12 +58,46 @@ android {
             enableV1Signing = true
             enableV2Signing = true
             enableV3Signing = true
+            enableV4Signing = true
+            // Resolve per-app / shared signing env vars, with the checked-in persistent
+            // builder keystore (keys/kde-android-builder.jks + keys/.keystore-password)
+            // as fallback so release builds always keep the same signing identity.
             def ks = System.getenv('CALLIGRAWORDS_KEYSTORE') ?: System.getenv('APP_KEYSTORE') ?: System.getenv('KDENLIVE_KEYSTORE')
-            if (ks && file(ks).exists()) {
-                storeFile = file(ks)
-                storePassword = System.getenv('CALLIGRAWORDS_KEYSTORE_PASSWORD') ?: System.getenv('APP_KEYSTORE_PASSWORD') ?: System.getenv('KDENLIVE_KEYSTORE_PASSWORD') ?: 'android'
-                keyAlias = System.getenv('CALLIGRAWORDS_KEY_ALIAS') ?: System.getenv('APP_KEY_ALIAS') ?: System.getenv('KDENLIVE_KEY_ALIAS') ?: 'calligrawordsandroid'
-                keyPassword = System.getenv('CALLIGRAWORDS_KEY_PASSWORD') ?: System.getenv('APP_KEY_PASSWORD') ?: System.getenv('KDENLIVE_KEY_PASSWORD') ?: storePassword
+            def pass = System.getenv('CALLIGRAWORDS_KEYSTORE_PASSWORD') ?: System.getenv('APP_KEYSTORE_PASSWORD') ?: System.getenv('KDENLIVE_KEYSTORE_PASSWORD')
+            def alias = System.getenv('CALLIGRAWORDS_KEY_ALIAS') ?: System.getenv('APP_KEY_ALIAS') ?: System.getenv('KDENLIVE_KEY_ALIAS')
+            def keyPass = System.getenv('CALLIGRAWORDS_KEY_PASSWORD') ?: System.getenv('APP_KEY_PASSWORD') ?: System.getenv('KDENLIVE_KEY_PASSWORD')
+            if (ks == null || !file(ks).exists()) {
+                def candidates = []
+                def cur = project.rootDir
+                for (int i = 0; i < 8 && cur != null; i++) {
+                    candidates.add(new File(cur, 'keys/kde-android-builder.jks'))
+                    cur = cur.parentFile
+                }
+                def wsDir = System.getenv('WS')
+                if (wsDir != null) {
+                    candidates.add(new File(wsDir, 'keys/kde-android-builder.jks'))
+                }
+                for (def cand : candidates) {
+                    if (cand.exists()) {
+                        ks = cand.absolutePath
+                        if (pass == null) {
+                            def passFile = new File(cand.parentFile, '.keystore-password')
+                            if (passFile.exists()) {
+                                pass = passFile.text.trim()
+                                if (keyPass == null) {
+                                    keyPass = pass
+                                }
+                            }
+                        }
+                        break
+                    }
+                }
+            }
+            if (ks != null && file(ks).exists()) {
+                storeFile file(ks)
+                storePassword pass ?: 'android'
+                keyAlias alias ?: 'kdenliveandroid'
+                keyPassword keyPass ?: pass ?: 'android'
             }
         }
     }
@@ -71,6 +105,7 @@ android {
     buildTypes {
         release {
             minifyEnabled false
+            signingConfig signingConfigs.release
         }
         debug {
             applicationIdSuffix ".debug"

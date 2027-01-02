@@ -10,10 +10,7 @@ logs/
 source/
 sources/
 
-# Signing keys (never commit private keystores)
-keys/
-*.jks
-*.keystore
+# keys/ is deliberately tracked to preserve signing identity and Android App UID across updates
 
 # Python bytecode caches
 __pycache__/

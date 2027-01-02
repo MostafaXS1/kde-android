@@ -479,7 +479,8 @@ if [[ -f "$APP_SRC/data/pics/splash-background.webp" ]]; then
     fi
 fi
 
-# Signing keystore (per-app <APP>_KEYSTORE_* -> shared KDENLIVE_KEYSTORE_* -> APP_KEYSTORE_* -> KEYSTORE_*)
+# Signing keystore (per-app <APP>_KEYSTORE_* -> shared KDENLIVE_KEYSTORE_* -> APP_KEYSTORE_* -> KEYSTORE_*),
+# with the checked-in persistent keys/kde-android-builder.jks + keys/.keystore-password as fallback.
 resolve_signing_var() {
     shift
     local v
@@ -499,23 +500,55 @@ KS_B64="$(resolve_signing_var KEYSTORE_BASE64 "$KS_B64_VAR" KDENLIVE_KEYSTORE_BA
 KS_PASS="$(resolve_signing_var KEYSTORE_PASSWORD "$KS_PASS_VAR" KDENLIVE_KEYSTORE_PASSWORD APP_KEYSTORE_PASSWORD KEYSTORE_PASSWORD)"
 KS_ALIAS="$(resolve_signing_var KEY_ALIAS "$KS_ALIAS_VAR" KDENLIVE_KEY_ALIAS APP_KEY_ALIAS KEY_ALIAS)"
 KS_KEY_PASS="$(resolve_signing_var KEY_PASSWORD "$KS_KEY_PASS_VAR" KDENLIVE_KEY_PASSWORD APP_KEYSTORE_KEY_PASSWORD APP_KEY_PASSWORD KEY_PASSWORD)"
+DEFAULT_KEYSTORE="$WS/keys/kde-android-builder.jks"
+DEFAULT_KEY_PASS_FILE="$WS/keys/.keystore-password"
 KEYSTORE="$WORK_DIR/${APP_NAME}-ci.jks"
+USING_PERSISTENT_KEYSTORE=0
 if [[ -n "$KS_B64" ]]; then
     printf '%s' "$KS_B64" | base64 -d > "$KEYSTORE"
     KEY_PASS="${KS_PASS:-android}"
-    KEY_ALIAS="${KS_ALIAS:-${APP_NAME}android}"
+    KEY_ALIAS="${KS_ALIAS:-kdenliveandroid}"
     KEY_ENTRY_PASS="${KS_KEY_PASS:-$KEY_PASS}"
-    echo "Using persistent release signing keystore (alias=$KEY_ALIAS)"
+    USING_PERSISTENT_KEYSTORE=1
+    echo "Using persistent release signing keystore from base64 secret (alias=$KEY_ALIAS)"
+elif [[ -f "$DEFAULT_KEYSTORE" && -f "$DEFAULT_KEY_PASS_FILE" ]]; then
+    KEYSTORE="$DEFAULT_KEYSTORE"
+    # The checked-in password file is authoritative when no base64 secret was provided
+    # (matches the workflow Restore Signing Keystore validation).
+    KEY_PASS="$(tr -d '\r\n' < "$DEFAULT_KEY_PASS_FILE")"
+    KEY_ALIAS="${KS_ALIAS:-kdenliveandroid}"
+    KEY_ENTRY_PASS="${KS_KEY_PASS:-$KEY_PASS}"
+    USING_PERSISTENT_KEYSTORE=1
+    echo "Using persistent release signing keystore $KEYSTORE (alias=$KEY_ALIAS)"
+elif [[ -n "${KDENLIVE_KEYSTORE:-}" && -f "${KDENLIVE_KEYSTORE}" ]]; then
+    KEYSTORE="${KDENLIVE_KEYSTORE}"
+    KEY_PASS="${KS_PASS:-android}"
+    KEY_ALIAS="${KS_ALIAS:-kdenliveandroid}"
+    KEY_ENTRY_PASS="${KS_KEY_PASS:-$KEY_PASS}"
+    USING_PERSISTENT_KEYSTORE=1
+    echo "Using persistent release signing keystore $KEYSTORE (alias=$KEY_ALIAS)"
 else
+    if [[ "${GITHUB_REF:-}" == refs/tags/* || "${KDENLIVE_REQUIRE_PERSISTENT_SIGNING:-}" == "true" ]]; then
+        echo "ERROR: persistent release signing keystore is required for release/tag builds (missing $DEFAULT_KEYSTORE)" >&2
+        exit 1
+    fi
     KEY_PASS="android"
     KEY_ENTRY_PASS="$KEY_PASS"
     KEY_ALIAS="${APP_NAME}android"
-    echo "WARNING: ${KS_B64_VAR} (and fallbacks) not set; generating ephemeral CI keystore (in-place upgrades will NOT work!)" >&2
+    echo "WARNING: ${KS_B64_VAR} (and fallbacks) not set and no checked-in keystore; generating ephemeral CI keystore (in-place upgrades will NOT work!)" >&2
     keytool -genkeypair -v -keystore "$KEYSTORE" -storepass "$KEY_PASS" -keypass "$KEY_ENTRY_PASS" \
         -alias "$KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 3650 \
         -dname "CN=${APP_TITLE} Android CI,O=${APP_NAME}-android,C=US"
 fi
+if ! keytool -list -keystore "$KEYSTORE" -storepass "$KEY_PASS" -alias "$KEY_ALIAS" >/dev/null 2>&1; then
+    echo "ERROR: Invalid signing keystore/password/alias (keystore=$KEYSTORE alias=$KEY_ALIAS)" >&2
+    exit 1
+fi
 keytool -list -keystore "$KEYSTORE" -storepass "$KEY_PASS" -alias "$KEY_ALIAS" | grep -E "SHA-256|SHA256|Certificate fingerprint|Valid from" || true
+if [[ "$USING_PERSISTENT_KEYSTORE" == "1" && -z "${EXPECTED_CERT_SHA256:-}" ]]; then
+    EXPECTED_CERT_SHA256="B5:BB:D2:D5:1C:13:D3:FD:08:A9:05:23:92:72:2E:54:F7:3B:6F:71:8F:D1:82:66:26:52:17:6B:5F:FD:18:CC"
+fi
+export EXPECTED_CERT_SHA256
 
 # Export paths expected by adapters/<app>/android/build.gradle (kdenlive-compatible + generic)
 export APP_KEYSTORE="$KEYSTORE"
@@ -1617,9 +1650,6 @@ PY
 
 cmake --build "$APP_BUILD" --target "${MAIN_TARGET}_make_apk" || cmake --build "$APP_BUILD" --target apk
 
-APK_FOUND="$(find "$APP_BUILD" -name '*-release-unsigned.apk' -o -name "${MAIN_TARGET}.apk" -o -name '*-release.apk' -o -name '*.apk' | head -n 1 || true)"
-[[ -n "$APK_FOUND" && -f "$APK_FOUND" ]] || { echo "ERROR: No APK produced" >&2; exit 1; }
-
 BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
 if [[ ! -x "$BUILD_TOOLS/zipalign" ]]; then
     BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name zipalign 2>/dev/null | sort -V | tail -n 1 | xargs -r dirname || true)"
@@ -1628,14 +1658,41 @@ fi
     echo "ERROR: Android build-tools zipalign/apksigner not found under $ANDROID_HOME" >&2
     exit 1
 }
+APK_SIGNED_FOUND=""
+APK_UNSIGNED_FOUND=""
+while IFS= read -r cand; do
+    [[ -n "$cand" && -f "$cand" ]] || continue
+    case "$cand" in
+        *-unsigned.apk|*-unaligned.apk)
+            [[ -z "$APK_UNSIGNED_FOUND" ]] && APK_UNSIGNED_FOUND="$cand"
+            ;;
+        *)
+            if "$BUILD_TOOLS/apksigner" verify "$cand" >/dev/null 2>&1; then
+                APK_SIGNED_FOUND="$cand"
+                break
+            fi
+            [[ -z "$APK_UNSIGNED_FOUND" ]] && APK_UNSIGNED_FOUND="$cand"
+            ;;
+    esac
+done < <(find "$APP_BUILD" -type f -name '*.apk' -print | sort)
+APK_FOUND="${APK_SIGNED_FOUND:-$APK_UNSIGNED_FOUND}"
+[[ -n "$APK_FOUND" && -f "$APK_FOUND" ]] || { echo "ERROR: No APK produced" >&2; exit 1; }
 ALIGNED="$WORK_DIR/${APP_NAME}-aligned.apk"
 SIGNED="$OUT_DIR/$APK_FILENAME"
-"$BUILD_TOOLS/zipalign" -f -p 4 "$APK_FOUND" "$ALIGNED"
-"$BUILD_TOOLS/apksigner" sign \
-    --ks "$KEYSTORE" --ks-key-alias "$KEY_ALIAS" \
-    --ks-pass "pass:$KEY_PASS" --key-pass "pass:$KEY_ENTRY_PASS" \
-    --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
-    --out "$SIGNED" "$ALIGNED"
+rm -f "$SIGNED" "$SIGNED.idsig"
+if "$BUILD_TOOLS/apksigner" verify "$APK_FOUND" >/dev/null 2>&1; then
+    echo "Using Gradle-signed release APK: $APK_FOUND"
+    cp -f "$APK_FOUND" "$SIGNED"
+else
+    echo "Signing unsigned APK with zipalign + apksigner (v1/v2/v3/v4): $APK_FOUND"
+    "$BUILD_TOOLS/zipalign" -f -p 4 "$APK_FOUND" "$ALIGNED"
+    "$BUILD_TOOLS/apksigner" sign \
+        --ks "$KEYSTORE" --ks-key-alias "$KEY_ALIAS" \
+        --ks-pass "pass:$KEY_PASS" --key-pass "pass:$KEY_ENTRY_PASS" \
+        --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled true \
+        --out "$SIGNED" "$ALIGNED"
+    rm -f "$SIGNED.idsig"
+fi
 "$BUILD_TOOLS/apksigner" verify --verbose --print-certs --min-sdk-version 21 "$SIGNED" | tee "$WORK_DIR/apksigner-verify.txt"
 grep -Eq "Verified using v1 scheme \(JAR signing\): true" "$WORK_DIR/apksigner-verify.txt" || { echo "ERROR: APK missing v1 signature" >&2; exit 1; }
 grep -Eq "Verified using v2 scheme \(APK Signature Scheme v2\): true" "$WORK_DIR/apksigner-verify.txt" || { echo "ERROR: APK missing v2 signature" >&2; exit 1; }

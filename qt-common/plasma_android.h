@@ -80,6 +80,7 @@
 #include <atomic>
 #include <chrono>
 #include <climits>
+#include <functional>
 #ifdef Q_OS_ANDROID
 #include <QJniObject>
 #include <jni.h>
@@ -621,6 +622,7 @@ inline void setupIconThemePaths()
     const QString xdgData = QString::fromLocal8Bit(qgetenv("XDG_DATA_HOME"));
     const QStringList extras = {
         home + QStringLiteral("/icons"),
+        home + QStringLiteral("/calligra/icons"),
         xdgData + QStringLiteral("/icons"),
         QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/icons"),
     };
@@ -649,6 +651,64 @@ inline void setupIconThemePaths()
         QIcon::setThemeName(QStringLiteral("breeze"));
         QIcon::setFallbackThemeName(QStringLiteral("breeze"));
     }
+}
+
+// Collect every directory holding Calligra/app-specific PNG/SVG/XPM icons under
+// filesDir (share/icons, share/calligra/icons, share/<app>/icons, *pics) into
+// QIcon::fallbackSearchPaths(). Android's QStandardPaths::GenericDataLocation points
+// at external app storage, so KIconThemes/QIcon theme lookup cannot find these files
+// by theme directory; the fallback path lookup (used by QIcon and KIconLoader) does.
+inline void setupIconFallbackPaths()
+{
+    const QString home = QString::fromLocal8Bit(qgetenv("HOME"));
+    if (home.isEmpty()) {
+        return;
+    }
+    QStringList paths = QIcon::fallbackSearchPaths();
+    auto addIconDir = [&paths](const QString &dirPath) {
+        QDir d(dirPath);
+        if (!d.exists()) {
+            return;
+        }
+        const QStringList files = d.entryList(
+            QStringList() << QStringLiteral("*.png") << QStringLiteral("*.svg")
+                          << QStringLiteral("*.svgz") << QStringLiteral("*.xpm"),
+            QDir::Files);
+        if (!files.isEmpty() && !paths.contains(dirPath)) {
+            paths.append(dirPath);
+        }
+    };
+    std::function<void(const QString &, int)> addTree = [&](const QString &dirPath, int depth) {
+        QDir d(dirPath);
+        if (!d.exists()) {
+            return;
+        }
+        addIconDir(dirPath);
+        if (depth <= 0) {
+            return;
+        }
+        const QFileInfoList subs = d.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot);
+        for (const QFileInfo &fi : subs) {
+            addTree(fi.absoluteFilePath(), depth - 1);
+        }
+    };
+    std::function<void(const QString &, int)> findIconRoots = [&](const QString &dirPath, int depth) {
+        QDir d(dirPath);
+        if (!d.exists()) {
+            return;
+        }
+        const QFileInfoList subs = d.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot);
+        for (const QFileInfo &fi : subs) {
+            const QString name = fi.fileName();
+            if (name == QStringLiteral("icons") || name == QStringLiteral("pics")) {
+                addTree(fi.absoluteFilePath(), 5);
+            } else if (depth > 0) {
+                findIconRoots(fi.absoluteFilePath(), depth - 1);
+            }
+        }
+    };
+    findIconRoots(home, 3);
+    QIcon::setFallbackSearchPaths(paths);
 }
 
 inline void applyPlasmaBreezeDark(QApplication &app)
